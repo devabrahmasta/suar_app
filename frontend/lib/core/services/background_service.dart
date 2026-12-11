@@ -6,6 +6,7 @@ import 'package:suar_app/core/utils/alert_text_utils.dart';
 import 'package:suar_app/features/ews_ai/data/bmkg_service.dart';
 import 'package:suar_app/core/services/notification_service.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:suar_app/core/utils/tsunami_potential.dart';
 
 @pragma('vm:entry-point')
 void callbackDispatcher() {
@@ -46,7 +47,7 @@ void callbackDispatcher() {
 
         bool isDanger = false;
         final mag = double.tryParse(latestGempa.magnitude) ?? 0.0;
-        final isTsunami = isTsunamiPotensi(latestGempa.potensi);
+        final isTsunami = isTsunamiPotential(latestGempa.potensi);
 
         if (isTsunami || mag >= 7.0) {
           isDanger = true;

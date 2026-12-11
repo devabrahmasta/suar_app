@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_map_tile_caching/flutter_map_tile_caching.dart';
 import 'package:suar_app/core/services/notification_service.dart';
 import 'package:suar_app/core/services/background_service.dart';
+import 'package:suar_app/core/services/push_message_service.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
@@ -40,6 +41,7 @@ void main() async {
   }
 
   await NotificationService.init();
+  if (isFirebaseInitialized) await PushMessageService.init();
   await BackgroundService.init();
 
   final prefs = await SharedPreferences.getInstance();
@@ -65,12 +67,13 @@ class MainApp extends ConsumerWidget {
     final router = ref.watch(goRouterProvider);
 
     // Register at root so notification taps work from any screen or cold start.
-    ref.listen<AsyncValue<String?>>(notificationPayloadProvider, (
+    ref.listen<AsyncValue<NotificationTap>>(notificationTapProvider, (
       previous,
       next,
     ) {
-      if (next.hasValue && next.value != null) {
-        _handleNotificationPayload(ref, router, next.value!);
+      final tap = next.value;
+      if (tap != null) {
+        _handleNotificationPayload(ref, router, tap.payload);
       }
     });
 

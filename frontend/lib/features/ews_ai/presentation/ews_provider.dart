@@ -9,10 +9,12 @@ import '../data/inarisk_service.dart';
 import '../data/gemini_triage_service.dart';
 import '../domain/triage_result_model.dart';
 import '../domain/gempa_model.dart';
+import '../domain/impact_estimate_model.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../user/presentation/user_notifier.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/suar_backend_service.dart';
+import '../../../core/utils/tsunami_potential.dart';
 
 final dioProvider = Provider<Dio>(
   (ref) => Dio(
@@ -43,19 +45,29 @@ final geminiTriageServiceProvider = Provider<GeminiTriageService>((ref) {
   );
 });
 
-final notificationPayloadProvider = StreamProvider<String?>((ref) {
-  return NotificationService.selectNotificationStream.stream;
+class NotificationTap {
+  final String payload;
+
+  NotificationTap(this.payload);
+}
+
+final notificationTapProvider = StreamProvider<NotificationTap>((ref) {
+  return NotificationService.selectNotificationStream.stream
+      .where((payload) => payload != null)
+      .map((payload) => NotificationTap(payload!));
 });
 
 class EwsAlertData {
   final TriageResult triageResult;
   final GempaModel gempa;
   final double distanceKm;
+  final ImpactEstimate? impact;
 
   EwsAlertData({
     required this.triageResult,
     required this.gempa,
     required this.distanceKm,
+    this.impact,
   });
 }
 
@@ -186,7 +198,7 @@ class EwsNotifier extends AsyncNotifier<EwsAlertData?> {
       }
 
       final mag = double.tryParse(gempa.magnitude) ?? 0.0;
-      final isTsunami = isTsunamiPotensi(gempa.potensi);
+      final isTsunami = isTsunamiPotential(gempa.potensi);
 
       // Ignore stale BMKG events older than 2 hours
       bool isStale = false;
@@ -229,6 +241,17 @@ class EwsNotifier extends AsyncNotifier<EwsAlertData?> {
       debugPrint(
         'EwsNotifier: Ancaman SIGNIFIKAN. Memulai analisis Triage menggunakan Google Gemini AI...',
       );
+      final alertId = gempa.alertId;
+      final impactFuture = hasLocation && alertId != null
+          ? ref
+                .read(suarBackendServiceProvider)
+                .calculateImpact(
+                  earthquakeId: alertId,
+                  latitude: currentLat,
+                  longitude: currentLng,
+                )
+          : Future<ImpactEstimate?>.value(null);
+
       final geminiService = ref.read(geminiTriageServiceProvider);
       final finalResult = await geminiService.analyzeThreat(
         gempa: gempa,
@@ -246,6 +269,7 @@ class EwsNotifier extends AsyncNotifier<EwsAlertData?> {
         triageResult: finalResult,
         gempa: gempa,
         distanceKm: distanceKm,
+        impact: await impactFuture,
       );
     });
 
