@@ -3,7 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:suar_app/core/config/app_config.dart';
 import 'package:suar_app/features/map_evacuation/data/map_cache_service.dart';
 
 import '../../ews_ai/presentation/ews_provider.dart';
@@ -44,13 +44,11 @@ final userLocationStreamProvider = StreamProvider<LatLng>((ref) async* {
 });
 
 final routingServiceProvider = Provider<RoutingService>((ref) {
-  final apiKey = dotenv.env['ORS_API_KEY'] ?? '';
-  return RoutingService(ref.watch(dioProvider), apiKey: apiKey);
+  return RoutingService(ref.watch(dioProvider), apiKey: AppConfig.orsApiKey);
 });
 
 final elevationServiceProvider = Provider<ElevationService>((ref) {
-  final apiKey = dotenv.env['ORS_API_KEY'] ?? '';
-  return ElevationService(ref.watch(dioProvider), apiKey: apiKey);
+  return ElevationService(ref.watch(dioProvider), apiKey: AppConfig.orsApiKey);
 });
 
 final smartEvacuationProvider = Provider<SmartEvacuationService>((ref) {
@@ -151,10 +149,8 @@ final mapCacheStatsProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   }
 });
 
-/// Kapan `recentEarthquakesProvider` terakhir berhasil sinkron ke BMKG.
-/// Diisi di dalam body provider itu sendiri (bukan lewat `ref.listen` di
-/// tiap layar) supaya akurat walau providernya sudah ter-resolve duluan
-/// sebelum layar yang menampilkan badge "Diperbarui" sempat mount.
+/// Timestamp of the last successful BMKG sync, updated inside the provider
+/// so screens mounting later still read an accurate sync time.
 class LastGempaSyncNotifier extends Notifier<DateTime?> {
   @override
   DateTime? build() => null;

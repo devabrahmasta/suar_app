@@ -10,16 +10,12 @@ import 'package:suar_app/features/map_evacuation/presentation/map_provider.dart'
 import '../../../core/theme/app_colors.dart';
 import '../domain/gempa_model.dart';
 import 'ews_provider.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:suar_app/core/config/app_config.dart';
 import 'package:suar_app/core/services/suar_backend_service.dart';
 import 'package:suar_app/features/user/presentation/user_notifier.dart';
 
-/// Menjalankan satu skenario simulasi EWS: tampilkan snackbar info,
-/// minimize aplikasi secara nyata (bukan simulasi UI), lalu setelah 5
-/// detik trigger data alert + tampilkan notifikasi sistem. User harus
-/// tap notifikasi itu secara manual untuk membuka kembali aplikasi dan
-/// melihat halaman alert (`/alert`) -- ditangani oleh listener global di
-/// MainApp (main.dart), bukan auto-navigasi dari sini.
+/// Minimizes the app, then fires a mock alert and system notification after 5s.
+/// Tapping the notification routes to `/alert` via MainApp's root listener.
 void _triggerScenarioWithBackgroundNotif({
   required BuildContext context,
   required WidgetRef ref,
@@ -103,9 +99,7 @@ class EwsTestingScreen extends ConsumerWidget {
                   magnitude: '8.5',
                   kedalaman: '10 km',
                   wilayah: '150 km Barat Daya KAB-PANGANDARAN',
-                  // Sengaja dipendekkan meniru format asli field "Potensi"
-                  // BMKG (lihat bmkg_service.dart) yang selalu singkat, biar
-                  // representatif buat testing tampilan headline alert.
+                  // Keep `potensi` short to match BMKG's format for headline testing.
                   potensi: 'Berpotensi tsunami',
                   dirasakan: 'V-VI Pangandaran, IV Cilacap',
                   shakemapUrl: '',
@@ -274,9 +268,7 @@ class EwsTestingScreen extends ConsumerWidget {
             onTap: () async {
               final messenger = ScaffoldMessenger.of(context);
               final dio = ref.read(dioProvider);
-              final baseUrl =
-                  dotenv.env['BACKEND_URL'] ??
-                  'https://lintangnv-suar-backend.hf.space';
+              const baseUrl = AppConfig.backendUrl;
 
               messenger.showSnackBar(
                 const SnackBar(

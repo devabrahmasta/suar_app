@@ -1,9 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:suar_app/core/config/app_config.dart';
 import 'package:suar_app/features/ews_ai/presentation/ews_provider.dart';
 import 'package:suar_app/main.dart';
 
@@ -12,10 +12,7 @@ class SuarBackendService {
   final SharedPreferences _prefs;
   final String _baseUrl;
 
-  SuarBackendService(this._dio, this._prefs)
-    : _baseUrl =
-          dotenv.env['BACKEND_URL'] ??
-          'https://lintangnv-suar-backend.hf.space';
+  SuarBackendService(this._dio, this._prefs) : _baseUrl = AppConfig.backendUrl;
 
   Future<void> registerDevice({
     required String deviceId,
@@ -79,8 +76,7 @@ class SuarBackendService {
     }
   }
 
-  /// Memperbarui lokasi ke backend dengan optimasi jarak (>1 km) dan waktu (>30 menit)
-  /// guna menghemat daya baterai perangkat dan mengurangi beban server backend.
+  /// Sends location updates only after moving >= 1 km or waiting >= 30 min.
   Future<void> updateLocationWithOptimization({
     required String deviceId,
     required double latitude,
@@ -99,7 +95,6 @@ class SuarBackendService {
       debugPrint('SuarBackendService: Cache lokasi kosong. Perlu dikirim.');
       shouldUpdate = true;
     } else {
-      // Hitung pergeseran jarak spasial menggunakan geolocator
       final distanceMeters = Geolocator.distanceBetween(
         lastLat,
         lastLng,
@@ -107,7 +102,6 @@ class SuarBackendService {
         longitude,
       );
 
-      // Hitung selisih waktu dari pembaruan terakhir
       final lastTime =
           DateTime.tryParse(lastTimeString) ??
           DateTime.fromMillisecondsSinceEpoch(0);
@@ -121,7 +115,6 @@ class SuarBackendService {
         '  - Selisih Waktu: ${minutesElapsed}menit (Threshold: 30menit)',
       );
 
-      // Threshold: Bergerak >= 1000m (1 km) ATAU Waktu >= 30 menit
       if (distanceMeters >= 1000 || minutesElapsed >= 30) {
         shouldUpdate = true;
       }
@@ -138,7 +131,6 @@ class SuarBackendService {
         longitude: longitude,
       );
 
-      // Simpan koordinat dan waktu terbaru di cache lokal
       await _prefs.setDouble('last_sent_latitude', latitude);
       await _prefs.setDouble('last_sent_longitude', longitude);
       await _prefs.setString(
@@ -192,8 +184,9 @@ class SuarBackendService {
         'SuarBackendService Error simulateAlert: $e. Fallback ke respons mock lokal.',
       );
       return {
-        'status': 'success',
-        'message': 'Simulasi gempa berhasil (Mode Standalone/Mock)',
+        'status': 'fallback',
+        'isFallback': true,
+        'message': 'Simulasi gempa lokal (Backend tidak terjangkau)',
         'radiusInKm': 250,
         'impactedCount': 1,
       };

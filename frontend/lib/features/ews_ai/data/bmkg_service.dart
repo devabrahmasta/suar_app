@@ -1,6 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:suar_app/core/config/app_config.dart';
 import '../domain/gempa_model.dart';
 
 class BmkgService {
@@ -10,11 +10,8 @@ class BmkgService {
 
   Future<GempaModel> fetchLatestEarthquake() async {
     debugPrint('BmkgService: Memulai pengambilan data gempa bumi terbaru...');
-    // 1. Coba ambil dari NestJS backend kita terlebih dahulu (data ter-filter dan ter-evaluasi)
     try {
-      final String baseUrl =
-          dotenv.env['BACKEND_URL'] ??
-          'https://lintangnv-suar-backend.hf.space';
+      const String baseUrl = AppConfig.backendUrl;
       debugPrint(
         'BmkgService: Mencoba mengambil dari NestJS cloud backend: $baseUrl/alerts/latest',
       );
@@ -36,7 +33,6 @@ class BmkgService {
       );
     }
 
-    // 2. Fallback langsung ke API BMKG jika backend down/offline
     try {
       const url = 'https://data.bmkg.go.id/DataMKG/TEWS/autogempa.json';
       debugPrint('BmkgService: Melakukan koneksi langsung ke API BMKG: $url');
