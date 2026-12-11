@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -7,6 +7,8 @@ import * as GeoJSON from 'geojson';
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     @InjectRepository(UserDevice)
     private readonly userDeviceRepository: Repository<UserDevice>,
@@ -14,10 +16,10 @@ export class UsersService {
   ) {}
 
   async lookupVs30(latitude: number, longitude: number): Promise<number> {
-    const DEFAULT_VS30 = 270.0; // Fallback SNI 1726:2019 kelas tanah SD (sedang)
+    const DEFAULT_VS30 = 270.0; // Fallback to SNI 1726:2019 medium soil class (SD)
 
     try {
-      // PENTING: ST_Point($1, $2) di PostGIS selalu (longitude, latitude)
+      // PostGIS ST_Point expects (longitude, latitude)
       const result = await this.userDeviceRepository.query(
         `SELECT ST_Value(rast, ST_SetSRID(ST_Point($1, $2), 4326)) AS vs30
          FROM vs30_soil_raster
@@ -31,7 +33,7 @@ export class UsersService {
         ? Number(vs30)
         : DEFAULT_VS30;
     } catch (error) {
-      console.error('Gagal lookup Vs30, pakai default:', error);
+      this.logger.error('Failed to lookup Vs30, falling back to default:', error);
       return DEFAULT_VS30;
     }
   }

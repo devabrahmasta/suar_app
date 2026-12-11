@@ -68,11 +68,9 @@ export class TsunamiService implements OnModuleInit {
   async loadGeoJsonFromPostgis(): Promise<GeoJsonServiceResult | null> {
     if (this.cachedGeoJson) return this.cachedGeoJson;
 
-    // 1. Try local disk asset first
     const diskAsset = this.loadGeoJsonFile();
     if (diskAsset) return diskAsset;
 
-    // 2. Fallback: Generate GeoJSON FeatureCollection dynamically from Supabase PostGIS table
     try {
       this.logger.log(
         'GeoJSON asset not on disk. Querying Supabase PostGIS tsunami_hazard_polygons table...',

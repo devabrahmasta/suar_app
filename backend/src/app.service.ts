@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
+import { resolveOpenQuakeBaseUrl } from './common/utils/openquake-config.util';
 
 export interface SystemHealthReport {
   status: 'ok' | 'degraded' | 'error';
@@ -49,11 +50,7 @@ export class AppService {
     latencyMs?: number;
     details?: any;
   }> {
-    const baseUrl =
-      this.configService?.get<string>('OPENQUAKE_SERVICE_URL') ||
-      process.env.OPENQUAKE_MICROSERVICE_URL ||
-      process.env.OPENQUAKE_SERVICE_URL ||
-      'http://localhost:8000';
+    const baseUrl = resolveOpenQuakeBaseUrl(this.configService);
     const targetUrl = `${baseUrl}/health`;
 
     const startTime = Date.now();

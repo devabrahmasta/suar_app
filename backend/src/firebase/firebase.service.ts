@@ -43,7 +43,7 @@ export class FirebaseService implements OnModuleInit {
       return;
     }
 
-    // Filter token tiruan/mock agar tidak memicu error dari Firebase
+    // Filter out mock tokens so Firebase does not reject the multicast request
     const realTokens = tokens.filter((t) => !t.startsWith('mock_token_'));
     if (realTokens.length === 0) {
       this.logger.log(

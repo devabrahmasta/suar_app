@@ -9,6 +9,7 @@ import { UserDevice } from '../users/entities/user-device.entity';
 import { FirebaseService } from '../firebase/firebase.service';
 import * as GeoJSON from 'geojson';
 import * as crypto from 'crypto';
+import { resolveOpenQuakeBaseUrl } from '../common/utils/openquake-config.util';
 
 interface BmkgGempa {
   Tanggal: string;
@@ -24,7 +25,7 @@ interface BmkgGempa {
 
 interface BmkgEarthquakeResponse {
   Infogempa?: {
-    gempa?: BmkgGempa;
+    gempa?: BmkgGempa | BmkgGempa[];
   };
 }
 
@@ -49,7 +50,7 @@ export class AlertsService implements OnModuleInit {
   private readonly logger = new Logger(AlertsService.name);
   private isPolling = false;
 
-  // Official BMKG InaTEWS & Seismic Hazard EWS Static Thresholds
+  // Static BMKG InaTEWS and seismic EWS thresholds
   public static readonly MIN_MAGNITUDE_EWS = 5.0;
   public static readonly MAX_DEPTH_EWS = 300.0;
   public static readonly TSUNAMI_MIN_MAGNITUDE = 6.5;
@@ -93,7 +94,7 @@ export class AlertsService implements OnModuleInit {
 
     this.isPolling = true;
     try {
-      // Keep OpenQuake microservice awake in the background
+      // Keep OpenQuake microservice warm in the background
       void this.pingMicroservice();
 
       this.logger.log('Starting polling BMKG EWS API...');
@@ -106,12 +107,15 @@ export class AlertsService implements OnModuleInit {
       }
 
       const data = (await response.json()) as BmkgEarthquakeResponse;
-      if (!data || !data.Infogempa || !data.Infogempa.gempa) {
+      const rawGempa = data?.Infogempa?.gempa;
+      // gempaterkini.json returns an array; normalize to process the latest entry.
+      const latestGempa = Array.isArray(rawGempa) ? rawGempa[0] : rawGempa;
+      if (!latestGempa) {
         this.logger.warn('Received invalid data format from BMKG API');
         return;
       }
 
-      await this.processEarthquake(data.Infogempa.gempa, false);
+      await this.processEarthquake(latestGempa, false);
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : String(error);
@@ -144,11 +148,7 @@ export class AlertsService implements OnModuleInit {
   }
 
   private async pingMicroservice(): Promise<void> {
-    const baseUrl =
-      this.configService?.get<string>('OPENQUAKE_SERVICE_URL') ||
-      process.env.OPENQUAKE_MICROSERVICE_URL ||
-      process.env.OPENQUAKE_SERVICE_URL ||
-      'http://localhost:8000';
+    const baseUrl = resolveOpenQuakeBaseUrl(this.configService);
     try {
       const res = await fetch(`${baseUrl}/health`, {
         signal: AbortSignal.timeout(5000),
@@ -172,7 +172,7 @@ export class AlertsService implements OnModuleInit {
             WHERE ST_Intersects(rast, ST_SetSRID(ST_Point($1, $2), 4326))) AS slab_depth,
            (SELECT ST_Value(rast, ST_SetSRID(ST_Point($1, $2), 4326)) FROM slab2_unc_raster
             WHERE ST_Intersects(rast, ST_SetSRID(ST_Point($1, $2), 4326))) AS slab_unc`,
-        [longitude, latitude], // PENTING: ST_Point(lon, lat)
+        [longitude, latitude], // PostGIS ST_Point expects (longitude, latitude)
       );
 
       const row = result?.[0];
@@ -199,10 +199,9 @@ export class AlertsService implements OnModuleInit {
     eqDepth: number,
     slab2: Slab2Data,
   ): { region: TectonicRegion; method: 'slab2' | 'static_fallback' } {
-    // Metode utama: pakai geometri Slab2 riil kalau datanya tersedia
     if (slab2.slabDepth !== null && slab2.slabUnc !== null) {
-      const buffer = slab2.slabUnc; // buffer dinamis dari slabUnc
-      const dSlab = Math.abs(slab2.slabDepth); // Handle raster negative values
+      const buffer = slab2.slabUnc;
+      const dSlab = Math.abs(slab2.slabDepth); // Slab2 raster depths may be negative
       const diff = eqDepth - dSlab;
 
       if (diff < -buffer) {
@@ -214,7 +213,6 @@ export class AlertsService implements OnModuleInit {
       }
     }
 
-    // [working assumption] Fallback kedalaman statis nasional
     this.logger.warn(
       `Slab2 tidak ditemukan di episenter, pakai fallback statis untuk depth=${eqDepth}km`,
     );
@@ -240,11 +238,7 @@ export class AlertsService implements OnModuleInit {
       vs30: number;
     }[],
   ): Promise<HazardResult[]> {
-    const baseUrl =
-      this.configService?.get<string>('OPENQUAKE_SERVICE_URL') ||
-      process.env.OPENQUAKE_MICROSERVICE_URL ||
-      process.env.OPENQUAKE_SERVICE_URL ||
-      'http://localhost:8000';
+    const baseUrl = resolveOpenQuakeBaseUrl(this.configService);
     const apiKey =
       this.configService?.get<string>('OPENQUAKE_API_KEY') ||
       process.env.OPENQUAKE_API_KEY;
@@ -269,23 +263,49 @@ export class AlertsService implements OnModuleInit {
         throw new Error(`Microservice merespons status ${response.status}`);
       }
 
-      return (await response.json()) as HazardResult[];
+      const data = (await response.json()) as unknown;
+      return Array.isArray(data) ? (data as HazardResult[]) : [];
     } catch (error) {
       this.logger.error('Gagal memanggil OpenQuake microservice:', error);
-      return []; // fail-safe: mengembalikan array kosong daripada crash
+      return [];
     }
+  }
+
+  private isTsunamiHazard(
+    potensi: string,
+    magnitude: number,
+    depth?: number,
+  ): boolean {
+    const normalized = potensi.toLowerCase();
+    if (normalized.includes('tidak berpotensi')) {
+      return false;
+    }
+    if (normalized.includes('tsunami')) {
+      return true;
+    }
+    if (depth !== undefined) {
+      return (
+        magnitude >= AlertsService.TSUNAMI_MIN_MAGNITUDE &&
+        depth <= AlertsService.TSUNAMI_MAX_DEPTH
+      );
+    }
+    return magnitude >= AlertsService.TSUNAMI_MIN_MAGNITUDE;
+  }
+
+  private parseDepthKm(rawDepth: unknown): number {
+    const rawStr = String(rawDepth || '10 km');
+    const parsed = parseFloat(rawStr.replace(/[^0-9.]/g, ''));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 10;
   }
 
   private async processEarthquake(
     rawGempa: BmkgGempa,
     isSimulation = false,
   ): Promise<any> {
-    // Generate unique hash using DateTime and Coordinates if not simulation
     const bmkgId = isSimulation
       ? `SIMULASI_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`
       : this.generateUniqueBmkgId(rawGempa.DateTime, rawGempa.Coordinates);
 
-    // Check for duplication if not simulation
     if (!isSimulation) {
       const existingAlert = await this.alertRepository.findOne({
         where: { bmkgId },
@@ -298,10 +318,8 @@ export class AlertsService implements OnModuleInit {
       }
     }
 
-    // Parse values with null-safety and fallbacks
     const magnitude = parseFloat(String(rawGempa?.Magnitude || '5.0')) || 5.0;
-    const rawKedalaman = String(rawGempa?.Kedalaman || rawGempa?.['kedalaman'] || '10 km');
-    const depth = parseInt(rawKedalaman.replace(/[^0-9]/g, ''), 10) || 10;
+    const depth = this.parseDepthKm(rawGempa?.Kedalaman || rawGempa?.['kedalaman']);
     const coordinatesStr = String(rawGempa?.Coordinates || rawGempa?.['Coordinates'] || '-7.5,110.5');
     const [latStr, lonStr] = coordinatesStr.includes(',') ? coordinatesStr.split(',') : ['-7.5', '110.5'];
     const latitude = parseFloat(latStr) || -7.5;
@@ -316,8 +334,6 @@ export class AlertsService implements OnModuleInit {
       coordinates: [longitude, latitude],
     };
 
-    // Filter thresholds: Magnitude >= 5.0 and Depth < 100 km (tsunami danger limit)
-    // Filter by Jawa-Bali regional boundary & impact radius
     const isJawaBali = this.isJawaBaliRegion(latitude, longitude);
     const reachesJawaBali = isJawaBali || this.impactsJawaBali(latitude, longitude, magnitude);
 
@@ -359,153 +375,48 @@ export class AlertsService implements OnModuleInit {
         `[EWS TRIGGERED${isSimulation ? ' - SIMULATION' : ''}] New Earthquake Alert: M ${magnitude} Mw, Depth ${depth} km. Epicenter: ${wilayah}.`,
       );
 
-      const isTsunamiPotential =
-        !potensi.toLowerCase().includes('tidak berpotensi') &&
-        (potensi.toLowerCase().includes('tsunami') ||
-          (magnitude >= AlertsService.TSUNAMI_MIN_MAGNITUDE && depth <= AlertsService.TSUNAMI_MAX_DEPTH));
-
+      const isTsunamiPotential = this.isTsunamiHazard(potensi, magnitude, depth);
       const tsunamiReachRadius = this.getTsunamiReachRadius(magnitude);
       const searchRadiusKm = Math.max(500, tsunamiReachRadius);
 
-      // 1. Coarse Bounding Box Filter (Search Radius based on max reach)
       const candidateDevices = await this.findDevicesInImpactZone(
         longitude,
         latitude,
         searchRadiusKm,
       );
 
-      let microserviceProcessed = false;
-
       if (candidateDevices.length > 0) {
-        // Build device distance map from epicenter
-        const deviceDistanceMap = new Map<string, number>();
-        candidateDevices.forEach((d) => {
-          if (d.lastLocation && d.lastLocation.coordinates) {
-            const dist = this.calculateHaversineDistance(
-              latitude,
-              longitude,
-              d.lastLocation.coordinates[1],
-              d.lastLocation.coordinates[0],
-            );
-            deviceDistanceMap.set(d.deviceId, dist);
-          }
+        const dispatch = await this.dispatchOpenQuakeAlerts({
+          candidateDevices,
+          magnitude,
+          depth,
+          latitude,
+          longitude,
+          wilayah,
+          potensi,
+          date,
+          isSimulation,
+          isTsunamiPotential,
+          tsunamiReachRadius,
         });
 
-        // 2. Separate Tsunami Red Zone Devices within Tsunami Reach Distance
-        const tsunamiRedZoneDevices = isTsunamiPotential
-          ? candidateDevices.filter((d) => {
-              const dist = deviceDistanceMap.get(d.deviceId);
-              return d.isRedZone && dist !== undefined && dist <= tsunamiReachRadius;
-            })
-          : [];
-
-        const tsunamiDeviceIdSet = new Set(
-          tsunamiRedZoneDevices.map((d) => d.deviceId),
-        );
-
-        // Prepare devices for OpenQuake shaking hazard
-        const preparedDevices = candidateDevices
-          .filter((d) => d.lastLocation && d.lastLocation.coordinates)
-          .map((d) => ({
-            deviceId: d.deviceId,
-            latitude: d.lastLocation.coordinates[1],
-            longitude: d.lastLocation.coordinates[0],
-            vs30: d.vs30 ?? 270.0,
-          }));
-
-        if (preparedDevices.length > 0) {
-          const slab2 = await this.lookupSlab2(latitude, longitude);
-          const { region, method } = this.classifyTectonicRegion(depth, slab2);
-          this.logger.log(`Tectonic region: ${region} (metode: ${method})`);
-
-          const hazardResults = await this.calculateHazard(
-            { magnitude, depth, latitude, longitude, region },
-            preparedDevices,
-          );
-
-          if (hazardResults.length > 0) {
-            const mmiMap = new Map<string, number>();
-            hazardResults.forEach((h) => mmiMap.set(h.deviceId, h.mmi));
-
-            // Shaking devices with MMI >= V (excluding tsunami red zone devices to prevent duplicate FCM)
-            const shakingDevices = candidateDevices.filter((d) => {
-              const mmi = mmiMap.get(d.deviceId);
-              return (
-                mmi !== undefined &&
-                mmi >= 5.0 &&
-                !tsunamiDeviceIdSet.has(d.deviceId)
-              );
-            });
-
-            impactedCount = tsunamiRedZoneDevices.length + shakingDevices.length;
-            radiusInKm = searchRadiusKm;
-            microserviceProcessed = true;
-
-            // Send Tsunami Evacuation Push Alerts to Coastal Red Zone Users within Tsunami Propagation Distance
-            if (tsunamiRedZoneDevices.length > 0) {
-              this.logger.warn(
-                `Sending TSUNAMI_EVACUATION_ALERT to ${tsunamiRedZoneDevices.length} devices in coastal red zone within ${tsunamiReachRadius} km.`,
-              );
-              await this.sendFcmAlerts(
-                tsunamiRedZoneDevices,
-                magnitude,
-                depth,
-                wilayah,
-                potensi,
-                date,
-                isSimulation,
-                latitude,
-                longitude,
-                'TSUNAMI_EVACUATION_ALERT',
-              );
-            }
-
-            // Send Shaking Push Alerts to users experiencing MMI >= V
-            if (shakingDevices.length > 0) {
-              this.logger.warn(
-                `Sending EARTHQUAKE_ALERT to ${shakingDevices.length} devices with MMI >= V.`,
-              );
-              await this.sendFcmAlerts(
-                shakingDevices,
-                magnitude,
-                depth,
-                wilayah,
-                potensi,
-                date,
-                isSimulation,
-                latitude,
-                longitude,
-                'EARTHQUAKE_ALERT',
-              );
-            }
-          }
-        }
-      }
-
-      // Secondary Fail-Safe: Fallback to Dynamic Radius if Microservice down
-      if (!microserviceProcessed) {
-        radiusInKm = this.calculateDynamicRadius(magnitude, depth, potensi);
-        const impactedDevices = await this.findDevicesInImpactZone(
-          longitude,
-          latitude,
-          radiusInKm,
-        );
-
-        impactedCount = impactedDevices.length;
-
-        if (impactedDevices.length > 0) {
-          await this.sendFcmAlerts(
-            impactedDevices,
+        if (dispatch.processed) {
+          impactedCount = dispatch.impactedCount;
+          radiusInKm = searchRadiusKm;
+        } else {
+          const fallback = await this.dispatchDynamicRadiusFallback({
             magnitude,
             depth,
+            latitude,
+            longitude,
             wilayah,
             potensi,
             date,
             isSimulation,
-            latitude,
-            longitude,
-            isTsunamiPotential ? 'TSUNAMI_EVACUATION_ALERT' : 'EARTHQUAKE_ALERT',
-          );
+            isTsunamiPotential,
+          });
+          impactedCount = fallback.impactedCount;
+          radiusInKm = fallback.radiusInKm;
         }
       }
     } else {
@@ -520,6 +431,180 @@ export class AlertsService implements OnModuleInit {
       impactedCount,
       radiusInKm,
     };
+  }
+
+  private async dispatchOpenQuakeAlerts(params: {
+    candidateDevices: UserDevice[];
+    magnitude: number;
+    depth: number;
+    latitude: number;
+    longitude: number;
+    wilayah: string;
+    potensi: string;
+    date: Date;
+    isSimulation: boolean;
+    isTsunamiPotential: boolean;
+    tsunamiReachRadius: number;
+  }): Promise<{ processed: boolean; impactedCount: number }> {
+    const {
+      candidateDevices,
+      magnitude,
+      depth,
+      latitude,
+      longitude,
+      wilayah,
+      potensi,
+      date,
+      isSimulation,
+      isTsunamiPotential,
+      tsunamiReachRadius,
+    } = params;
+
+    const deviceDistanceMap = new Map<string, number>();
+    candidateDevices.forEach((d) => {
+      if (d.lastLocation && d.lastLocation.coordinates) {
+        const dist = this.calculateHaversineDistance(
+          latitude,
+          longitude,
+          d.lastLocation.coordinates[1],
+          d.lastLocation.coordinates[0],
+        );
+        deviceDistanceMap.set(d.deviceId, dist);
+      }
+    });
+
+    const tsunamiRedZoneDevices = isTsunamiPotential
+      ? candidateDevices.filter((d) => {
+        const dist = deviceDistanceMap.get(d.deviceId);
+        return d.isRedZone && dist !== undefined && dist <= tsunamiReachRadius;
+      })
+      : [];
+
+    const tsunamiDeviceIdSet = new Set(
+      tsunamiRedZoneDevices.map((d) => d.deviceId),
+    );
+
+    const preparedDevices = candidateDevices
+      .filter((d) => d.lastLocation && d.lastLocation.coordinates)
+      .map((d) => ({
+        deviceId: d.deviceId,
+        latitude: d.lastLocation.coordinates[1],
+        longitude: d.lastLocation.coordinates[0],
+        vs30: d.vs30 ?? 270.0,
+      }));
+
+    if (preparedDevices.length === 0) {
+      return { processed: false, impactedCount: 0 };
+    }
+
+    const slab2 = await this.lookupSlab2(latitude, longitude);
+    const { region, method } = this.classifyTectonicRegion(depth, slab2);
+    this.logger.log(`Tectonic region: ${region} (method: ${method})`);
+
+    const hazardResults = await this.calculateHazard(
+      { magnitude, depth, latitude, longitude, region },
+      preparedDevices,
+    );
+
+    if (hazardResults.length === 0) {
+      return { processed: false, impactedCount: 0 };
+    }
+
+    const mmiMap = new Map<string, number>();
+    hazardResults.forEach((h) => mmiMap.set(h.deviceId, h.mmi));
+
+    // Exclude tsunami red zone devices to prevent duplicate FCM alerts
+    const shakingDevices = candidateDevices.filter((d) => {
+      const mmi = mmiMap.get(d.deviceId);
+      return (
+        mmi !== undefined &&
+        mmi >= 5.0 &&
+        !tsunamiDeviceIdSet.has(d.deviceId)
+      );
+    });
+
+    if (tsunamiRedZoneDevices.length > 0) {
+      this.logger.warn(
+        `Sending TSUNAMI_EVACUATION_ALERT to ${tsunamiRedZoneDevices.length} devices in coastal red zone within ${tsunamiReachRadius} km.`,
+      );
+      await this.sendFcmAlerts(
+        tsunamiRedZoneDevices,
+        magnitude,
+        depth,
+        wilayah,
+        potensi,
+        date,
+        isSimulation,
+        latitude,
+        longitude,
+        'TSUNAMI_EVACUATION_ALERT',
+      );
+    }
+
+    if (shakingDevices.length > 0) {
+      this.logger.warn(
+        `Sending EARTHQUAKE_ALERT to ${shakingDevices.length} devices with MMI >= V.`,
+      );
+      await this.sendFcmAlerts(
+        shakingDevices,
+        magnitude,
+        depth,
+        wilayah,
+        potensi,
+        date,
+        isSimulation,
+        latitude,
+        longitude,
+        'EARTHQUAKE_ALERT',
+      );
+    }
+
+    return {
+      processed: true,
+      impactedCount: tsunamiRedZoneDevices.length + shakingDevices.length,
+    };
+  }
+
+  private async dispatchDynamicRadiusFallback(params: {
+    magnitude: number;
+    depth: number;
+    latitude: number;
+    longitude: number;
+    wilayah: string;
+    potensi: string;
+    date: Date;
+    isSimulation: boolean;
+    isTsunamiPotential: boolean;
+  }): Promise<{ impactedCount: number; radiusInKm: number }> {
+    const radiusInKm = this.calculateDynamicRadius(
+      params.magnitude,
+      params.depth,
+      params.potensi,
+    );
+    const impactedDevices = await this.findDevicesInImpactZone(
+      params.longitude,
+      params.latitude,
+      radiusInKm,
+    );
+
+    if (impactedDevices.length > 0) {
+      await this.sendFcmAlerts(
+        impactedDevices,
+        params.magnitude,
+        params.depth,
+        params.wilayah,
+        params.potensi,
+        params.date,
+        params.isSimulation,
+        params.latitude,
+        params.longitude,
+        params.isTsunamiPotential
+          ? 'TSUNAMI_EVACUATION_ALERT'
+          : 'EARTHQUAKE_ALERT',
+      );
+    }
+
+    return { impactedCount: impactedDevices.length, radiusInKm };
   }
 
   private async sendFcmAlerts(
@@ -585,9 +670,7 @@ export class AlertsService implements OnModuleInit {
     depth: number,
     potensi: string,
   ): number {
-    const isTsunami =
-      !potensi.toLowerCase().includes('tidak berpotensi') &&
-      (potensi.toLowerCase().includes('tsunami') || magnitude >= 6.5);
+    const isTsunami = this.isTsunamiHazard(potensi, magnitude);
 
     let baseRadius = 50;
     if (isTsunami) {
@@ -706,7 +789,7 @@ export class AlertsService implements OnModuleInit {
     );
 
     const magnitude = Number(alert.magnitude);
-    const depthKm = parseInt(String(alert.depth || '10').replace(/[^0-9]/g, ''), 10) || 10;
+    const depthKm = this.parseDepthKm(alert.depth);
     const hypocentralDist = Math.sqrt(distanceKm * distanceKm + depthKm * depthKm);
 
     const pgaGal =
@@ -722,9 +805,7 @@ export class AlertsService implements OnModuleInit {
     else if (mmi >= 5) shakingLevel = 'MODERATE';
     else if (mmi >= 3) shakingLevel = 'LIGHT';
 
-    const isTsunamiPotential =
-      !alert.potensi.toLowerCase().includes('tidak berpotensi') &&
-      (alert.potensi.toLowerCase().includes('tsunami') || magnitude >= 6.5);
+    const isTsunamiPotential = this.isTsunamiHazard(alert.potensi, magnitude);
 
     const isUserInJawaBali = this.isJawaBaliRegion(latitude, longitude);
 
@@ -758,9 +839,9 @@ export class AlertsService implements OnModuleInit {
     const a =
       Math.sin(dLat / 2) * Math.sin(dLat / 2) +
       Math.cos((lat1 * Math.PI) / 180) *
-        Math.cos((lat2 * Math.PI) / 180) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return R * c;
   }

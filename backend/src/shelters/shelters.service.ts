@@ -50,7 +50,6 @@ export class SheltersService implements OnModuleInit {
         longitude: number;
         status?: string;
       }>) {
-        // Check duplicate by location point
         const existing = await this.shelterRepository
           .createQueryBuilder('shelter')
           .where(
