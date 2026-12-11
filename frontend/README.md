@@ -1,90 +1,80 @@
-# 📱 SUAR Mobile App (Flutter Client)
+# SUAR Mobile App (Flutter Client)
 
-> **Offline-First Disaster Mitigation Mobile Application with AI Emergency Triage, OpenQuake Shakemap Contour Visualizer, and Smart Offline Navigation.**
+**Aplikasi mobile mitigasi bencana *offline-first* dengan triage AI, peta risiko BMKG, dan navigasi evakuasi luring.**
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.10%2B-%2302569B.svg?style=for-the-badge&logo=Flutter&logoColor=white)](https://flutter.dev)
-[![Dart](https://img.shields.io/badge/Dart-3.0%2B-%230175C2.svg?style=for-the-badge&logo=Dart&logoColor=white)](https://dart.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.10%2B-%230175C2.svg?style=for-the-badge&logo=Dart&logoColor=white)](https://dart.dev)
 [![Riverpod](https://img.shields.io/badge/Riverpod-3.x-blue?style=for-the-badge)](https://riverpod.dev)
 [![GoRouter](https://img.shields.io/badge/GoRouter-17.x-green?style=for-the-badge)](https://pub.dev/packages/go_router)
-[![Gemini AI](https://img.shields.io/badge/Gemini%20AI-Flash%201.5-orange?style=for-the-badge)](https://deepmind.google/technologies/gemini/)
 
 ---
 
-## 📖 Overview
+## Ringkasan
 
-Aplikasi **SUAR Mobile** didesain khusus untuk situasi darurat bencana alam (gempa bumi & tsunami) ketika jaringan telekomunikasi seluler dan internet berisiko lumpuh total. Aplikasi ini bekerja dengan prinsip **Offline-First**, mengunduh peta dan rute evakuasi secara otomatis sebelum sinyal hilang.
-
----
-
-## ✨ Fitur Utama Client
-
-### 🧠 1. AI Triage & EWS Early Warning System
-- **Real-Time Alert & FCM Listening:** Menerima notifikasi darurat dari backend SUAR saat gempa berpotensi bahaya terjadi.
-- **Google Gemini 1.5 Flash AI Triage:** Menganalisis parameter gempa, posisi GPS pengguna, dan data risiko InaRISK untuk menghasilkan rekomendasi tindakan (*Evakuasi vs. Berlindung di Tempat*) beserta panduan keselamatan yang dipersonalisasi.
-- **Rule-Based BNPB Fallback:** Mengaktifkan mesin penilai risiko lokal berbasis pedoman BNPB jika internet terputus sebelum analisis AI selesai.
-
-### 🗺️ 2. OpenQuake Shakemap Contour Visualizer
-- **Visualisasi Kontur Intensitas Guncangan (MMI):** Menampilkan peta gradasi kontur lingkaran/poligon konsentris yang merepresentasikan zona dampak intensitas gempa secara real-time:
-  - 🔴 **Zona Merah ($\text{MMI} \ge \text{VII}$):** Guncangan sangat kuat, potensi kerusakan struktur tinggi.
-  - 🟠 **Zona Oranye ($\text{MMI V–VI}$):** Guncangan kuat, alarm sirene berbunyi aktif di HP.
-  - 🟢 **Zona Hijau ($\text{MMI III–IV}$):** Guncangan ringan/terasa, zona kewaspadaan.
-- **Simulator Gempa Interaktif:** Pengguna dapat mengetuk titik mana saja pada peta untuk memindahkan episentrum simulasi dan secara langsung melihat kalkulasi status jarak (*DI DALAM vs DI LUAR radius*).
-
-### 📍 3. Smart Offline Evacuation (Hybrid Snapping & JIT Caching)
-- **Just-In-Time (JIT) Geofence Tile Caching:** Otomatis mengunduh berkas peta (*map tiles*) radius 3–5 KM melalui `flutter_map_tile_caching` (FMTC) di latar belakang saat memasuki zona risiko InaRISK.
-- **Hybrid Routing & Elevation Snapping:** Mencari dataran tinggi aman terdekat (>5 meter) menggunakan algoritma 8-arah mata angin, memverifikasi rute pejalan kaki dengan OpenRouteService (ORS), dan menyimpan rute secara lokal.
-- **Navigasi GPS Luring:** Menampilkan peta luring, rute evakuasi, dan indikator posisi GPS satelit tanpa koneksi internet.
-
-### 🔔 4. Background Monitoring & Safety Net
-- **Background Polling:** Memantau aktivitas seismik BMKG di latar belakang via `workmanager` dan Dart isolation.
-- **Foreground Service:** Menjaga aplikasi tetap aktif di memori Android saat situasi darurat.
+Aplikasi **SUAR Mobile** dirancang untuk situasi darurat gempa bumi dan tsunami ketika jaringan seluler dan internet berisiko terganggu. Aplikasi menyimpan peta dan rute evakuasi secara lokal sebelum koneksi terputus, serta menyediakan panduan tindakan darurat berbasis protokol resmi.
 
 ---
 
-## 🏗️ Arsitektur Aplikasi & Struktur Kode
+## Fitur Utama Client
 
-Aplikasi ini menggunakan pola **Clean Architecture** berbasis fitur (*Feature-First*):
+### 1. AI Triage dan Sistem Peringatan Dini (EWS)
+- **Pengambilan Data Gempa Hybrid:** Mengutamakan data dari endpoint backend `/alerts/latest`, lalu beralih ke API BMKG (`autogempa.json`) dan data luring bawaan apabila backend tidak terjangkau.
+- **Google Gemini AI Triage:** Menganalisis data gempa, status zona merah InaRISK, posisi, kecepatan gerak, dan profil pengguna untuk menyusun langkah tindakan dari berkas protokol [protokol_mitigasi.json](./assets/json/protokol_mitigasi.json).
+- **Cadangan Protokol Lokal:** Jika API key kosong atau internet mati, `GeminiTriageService` menyusun status `EVAKUASI` atau `BERLINDUNG` secara lokal berdasarkan protokol yang sama.
 
-```
+### 2. Peta Risiko dan Simulasi EWS
+- **Peta Risiko Gempa BMKG (`RiskMapScreen`):** Menampilkan daftar gempa dirasakan BMKG (`gempadirasakan.json`) beserta penanda lokasi pada peta interaktif.
+- **Panel Simulator EWS (`EwsTestingScreen` & `EwsInteractiveSimulatorScreen`):** Menyediakan skenario pengujian notifikasi latar belakang, pemicu polling backend, dan simulator episentrum interaktif di peta.
+
+### 3. Navigasi Evakuasi Luring dan JIT Caching
+- **Geofence Tile Caching (`GeofenceNotifier`):** Mengunduh ubin peta via `flutter_map_tile_caching` (FMTC) dan menyimpan rute evakuasi ke `SharedPreferences` saat pengguna berada di zona merah InaRISK selama 15 detik atau saat status `EVAKUASI` aktif.
+- **Pencarian Rute ke Dataran Tinggi (`SmartEvacuationService`):** Menguji 8 arah mata angin di luar zona merah InaRISK dengan elevasi `> 5` meter, melakukan *snapping* ke rute jalan kaki OpenRouteService (ORS), dan mengecek sungai dataran rendah melalui Overpass API.
+
+### 4. Pemantauan Latar Belakang dan Sumber Daya Darurat
+- **Background Polling:** `Workmanager` menjalankan pengecekan gempa berkala di latar belakang setiap 15 menit saat jaringan tersedia.
+- **Sumber Daya Luring:** Menyediakan halaman nomor darurat, panduan P3K bencana, dan pengelola cache peta luring.
+
+---
+
+## Arsitektur dan Struktur Kode
+
+```text
 frontend/lib/
-├── core/                        # Modul Inti & Konfigurasi Global
-│   ├── router/                  # Konfigurasi deklaratif GoRouter (app_router.dart)
-│   ├── services/                # Background service, notification service, location service
-│   ├── theme/                   # Desain sistem, warna kontras tinggi, tema gelap/terang
-│   └── utils/                   # Helper matematika geospasial & formatting
-├── features/                    # Modul Berbasis Fitur (Feature-First)
-│   ├── ews_ai/                  # Fitur deteksi EWS, AI Gemini Triage, & Interactive Simulator (OpenQuake Shakemap)
-│   ├── map_evacuation/          # Peta luring, FMTC tile cache, ORS routing, & Navigasi GPS
-│   ├── onboarding/              # Flow izin akses (GPS, Bluetooth, Battery Optimization)
-│   ├── resources/               # Panduan tanggap bencana luring & kontak darurat
-│   └── user/                    # Profil pengguna & Developer Debug Panel
-├── shared/                      # Reusable widgets (Custom Buttons, Cards, Dialogs)
+├── core/
+│   ├── router/                  # Konfigurasi GoRouter (app_router.dart) dan shell navigasi
+│   ├── services/                # BackgroundService, NotificationService, SuarBackendService
+│   ├── theme/                   # AppColors dan AppTheme
+│   ├── utils/                   # Helper teks alert dan inisial nama
+│   └── widgets/                 # Komponen UI bersama (IconCircleBadge, NetworkStatusChip)
+├── features/
+│   ├── ews_ai/                  # Layanan BMKG, InaRISK, lokasi, Gemini Triage, Home, Alert, Simulator
+│   ├── map_evacuation/          # Peta evakuasi, FMTC cache, elevasi, sungai, ORS routing, RiskMap
+│   ├── onboarding/              # Alur izin lokasi, optimasi baterai, dan formulir profil
+│   ├── resources/               # Nomor darurat dan panduan P3K
+│   └── user/                    # Model pengguna, penyimpanan lokal, dan halaman profil
+├── firebase_options.dart        # Konfigurasi Firebase FlutterFire
 └── main.dart                    # Entry point inisialisasi aplikasi
 ```
 
 ---
 
-## 🛠️ Teknologi & Dependensi Utama
+## Teknologi dan Dependensi Utama
 
-- **Framework:** Flutter SDK `^3.10.4`
-- **Language:** Dart SDK `^3.0.0`
-- **State Management:** `flutter_riverpod` (v3.x)
-- **Routing & Navigation:** `go_router` (v17.x)
-- **Map & Spatial GIS:**
-  - `flutter_map` (v7.x) — Rendering peta interaktif
-  - `flutter_map_tile_caching` (FMTC) — Storage map tiles luring SQLite
-  - `latlong2` & `geolocator` — Kalkulasi posisi geospasial & GPS satelit
-- **AI & Networking:** `google_generative_ai` (Gemini 1.5 Flash) & `dio`
-- **Background Task:** `workmanager` & `flutter_local_notifications`
+- **Framework:** Flutter (Dart SDK `^3.10.4`)
+- **State Management:** `flutter_riverpod` (`^3.3.1`)
+- **Navigasi:** `go_router` (`^17.1.0`)
+- **Peta dan Geospasial:** `flutter_map` (`^8.2.2`), `flutter_map_tile_caching` (`^10.1.1`), `latlong2` (`^0.9.1`), `geolocator` (`^14.0.2`)
+- **AI dan Jaringan:** `google_generative_ai` (`^0.4.7`), `dio` (`^5.9.2`)
+- **Latar Belakang dan Notifikasi:** `workmanager` (`^0.9.0+3`), `flutter_local_notifications` (`^21.0.0`), `firebase_messaging` (`^16.4.1`)
 
 ---
 
-## 🚀 Panduan Memulai (Getting Started)
+## Panduan Memulai
 
 ### 1. Prasyarat
-- Flutter SDK (`>= 3.10.4`).
-- Android Studio / VS Code dengan ekstensi Flutter & Dart.
-- Perangkat Android fisik (*real device*) untuk pengujian GPS, Bluetooth, dan background task.
+- Flutter SDK dengan Dart `^3.10.4`
+- Android Studio atau VS Code dengan ekstensi Flutter dan Dart
+- Perangkat Android fisik untuk menguji GPS dan background task
 
 ### 2. Instalasi Dependensi
 ```bash
@@ -92,25 +82,27 @@ cd frontend
 flutter pub get
 ```
 
-### 3. Konfigurasi Environment Variables (`.env`)
-Buat berkas `.env` di dalam direktori `frontend/`:
+### 3. Konfigurasi Environment Variables (`.env` via `--dart-define`)
+Buat berkas `.env` di dalam direktori `frontend/` (tidak dibundel sebagai asset APK dan diabaikan oleh `.gitignore`):
 
 ```env
 GEMINI_API_KEY=masukkan_api_key_google_gemini_anda
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_FALLBACK_MODEL=gemini-2.5-flash
 ORS_API_KEY=masukkan_api_key_openrouteservice_anda
 BACKEND_URL=https://lintangnv-suar-backend.hf.space
 ```
 
 ### 4. Menjalankan Aplikasi
 ```bash
-flutter run
+flutter run --dart-define-from-file=.env
 ```
 
 ---
 
-## 🧪 Pengujian & Verifikasi
+## Pengujian dan Verifikasi
 
-### Static Code Analysis
+### Analisis Statis
 ```bash
 flutter analyze
 ```
@@ -122,6 +114,6 @@ flutter test
 
 ### Build Android APK
 ```bash
-flutter build apk --release
+flutter build apk --release --dart-define-from-file=.env
 ```
-Berkas APK hasil kompilasi akan tersimpan di `build/app/outputs/flutter-apk/app-release.apk`.
+Berkas APK hasil kompilasi tersimpan di `build/app/outputs/flutter-apk/app-release.apk`.

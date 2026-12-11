@@ -8,97 +8,86 @@ app_port: 7860
 pinned: false
 ---
 
-# ⚡ SUAR OpenQuake Hazard Microservice
+# SUAR OpenQuake Hazard Microservice
 
-> **Stateless Python FastAPI Microservice for High-Precision Seismic Ground Motion Prediction Equations (GMPE) & Soil Amplification Calculation.**
-
----
-
-## 📖 Overview
-
-Microservice ini dikembangkan menggunakan **FastAPI** dan engine standardisasi internasional **OpenQuake (`openquake.engine`)** dari *GEM (Global Earthquake Model) Foundation*. Services ini bertindak sebagai kalkulator spasial seismik *stateless* yang menerima parameter gempa bumi dan lokasi perangkat pengguna dari backend NestJS, lalu menghitung estimasi percepatan tanah puncak (**PGA**) serta skala intensitas guncangan (**MMI**) secara real-time.
+**Microservice FastAPI stateless untuk perhitungan Ground Motion Prediction Equations (GMPE) dan konversi intensitas guncangan MMI menggunakan pustaka `openquake.hazardlib`.**
 
 ---
 
-## ✨ Fitur Utama
+## Ringkasan
 
-- **Klasifikasi Wilayah Tektonik Spasial (Slab2 Boundary):**
-  - **Shallow Crustal (Kerak Dangkal):** Menggunakan model GMPE `BooreEtAl2014`.
-  - **Subduction Interface (Subduksi Antar-Lempeng):** Menggunakan model GMPE `AbrahamsonEtAl2015SInter`.
-  - **Subduction Intraslab (Subduksi Dalam-Lempeng):** Menggunakan model GMPE `AbrahamsonEtAl2015SSlab`.
-  - Klasifikasi berbasis boundary kedalaman Slab2 dan ketidakpastian ($\pm 2\sigma$), dengan fallback otomatis ke kriteria kedalaman statis (<30 km, 30–60 km, >60 km).
-- **Konversi Skala Intensitas Wald et al. (1999):**
-  - Mengonversi PGA hasil OpenQuake (dalam satuan $g$) ke Gal ($cm/s^2$) dengan mengalikan $980.665$.
-  - Menghitung MMI menggunakan rumus:
+Microservice ini menerima parameter gempa bumi beserta daftar koordinat dan nilai $V_{s30}$ perangkat pengguna dari backend NestJS, lalu mengembalikan estimasi Peak Ground Acceleration (PGA dalam satuan $g$) serta Modified Mercalli Intensity (MMI) untuk setiap perangkat.
+
+---
+
+## Fitur Utama
+
+- **Klasifikasi Wilayah Tektonik (Slab2 Boundary):**
+  - Menentukan model GMPE berdasarkan parameter `region` yang dikirim backend, atau menghitungnya dari `slab2_depth` dan `slab2_unc` ($\pm 1\sigma$), dengan fallback batas kedalaman statis (`< 30` km, `30-60` km, `> 60` km).
+  - **Shallow Crustal:** `BooreEtAl2014`
+  - **Subduction Interface:** `AbrahamsonEtAl2015SInter`
+  - **Subduction Intraslab:** `AbrahamsonEtAl2015SSlab`
+- **Konversi Intensitas Wald et al. (1999):**
+  - Mengonversi PGA ($g$) ke Gal ($\text{cm/s}^2$) dengan mengalikan `980.665`, lalu menghitung:
     $$\text{MMI} = 3.66 \log_{10}(\text{PGA}_{\text{gal}}) - 1.66$$
-  - Hasil MMI diklipping ke rentang valid $[1.0, 12.0]$.
-- **Penguat Situs Tanah ($V_{s30}$ Soil Amplification):**
-  - Memperhitungkan efek amplifikasi tanah lokal berdasarkan nilai $V_{s30}$ (kecepatan gelombang geser 30 meter teratas) masing-masing lokasi pengguna.
-- **Keamanan & Autentikasi API Key:**
-  - Endpoint sensitif dilindungi header HTTP `X-API-Key` yang disinkronkan dengan environment variable `OPENQUAKE_API_KEY`.
-- **Keep-Alive Endpoint:**
-  - Endpoint `GET /health` ringan tanpa autentikasi untuk memitigasi *cold-start* (misalnya dari Hugging Face Space yang tertidur).
+  - Nilai MMI dibatasi pada rentang `[1.0, 12.0]`.
+- **Faktor Situs Tanah ($V_{s30}$):** Meneruskan nilai $V_{s30}$ masing-masing perangkat ke `RuptureContext` OpenQuake.
+- **Autentikasi API Key dan Keep-Alive:** Endpoint `POST /calculate-hazard` memeriksa header `X-API-Key` jika variabel `OPENQUAKE_API_KEY` disetel di environment. Endpoint `GET /health` terbuka tanpa autentikasi untuk pengecekan status.
 
 ---
 
-## 🛠️ Teknologi yang Digunakan
+## Teknologi yang Digunakan
 
 - **Python:** 3.10+
-- **Framework:** FastAPI & Uvicorn (ASGI Web Server)
-- **Seismic Engine:** `openquake.engine` (OpenQuake Hazard Library)
-- **Data & Math:** NumPy, Fiona, Rasterio, Affine
-- **Validation:** Pydantic v2
+- **Framework:** FastAPI & Uvicorn
+- **Seismic Engine:** `openquake.engine` (`openquake.hazardlib`)
+- **Komputasi & Validasi:** NumPy, Pydantic
+- **Antarmuka Root HF Space:** Gradio (`gr.mount_gradio_app`)
 
 ---
 
-## 📁 Struktur Direktori
+## Struktur Direktori
 
-```
+```text
 openquake-microservice/
-├── app.py                  # Entry point utama FastAPI application
+├── app.py                  # Entry point FastAPI dan mount Gradio
+├── Dockerfile              # Konfigurasi container untuk port 7860
 ├── requirements.txt        # Daftar dependensi Python
-├── tiff_to_points.py       # Converter GeoTIFF raster ke Point Grid SQL (Option B Fallback)
-└── verify_db_setup.py      # Diagnostic script pengujian koneksi database Supabase PostGIS
+├── .env.example            # Contoh variabel lingkungan
+└── verify_db_setup.py      # Skrip diagnostik koneksi database PostGIS
 ```
 
 ---
 
-## 🚀 Panduan Memulai (Getting Started)
+## Panduan Memulai
 
-### 1. Prasyarat
-- Python `3.10` atau versi lebih baru.
-- Virtual Environment (`venv`).
+### Prasyarat
+- Python `3.10` atau lebih baru
+- Virtual Environment (`venv`)
 
-### 2. Instalasi & Menjalankan Lokal
+### Instalasi dan Menjalankan Lokal
 
 ```bash
-# 1. Pindah ke direktori microservice
 cd openquake-microservice
-
-# 2. Buat virtual environment
 python -m venv venv
 
-# 3. Aktifkan virtual environment
 # Windows:
 venv\Scripts\activate
 # Linux/macOS:
-source venv/bin/activate
+# source venv/bin/activate
 
-# 4. Instal dependensi
 pip install -r requirements.txt
-
-# 5. Jalankan server FastAPI dengan Uvicorn
 uvicorn app:app --host 127.0.0.1 --port 8000 --reload
 ```
 
 ---
 
-## 📖 Spesifikasi API Endpoints
+## Spesifikasi Endpoint API
 
-### 1. Health Check (Keep-Alive)
-- **URL:** `GET /health`
-- **Autentikasi:** Tidak Ada (Publik)
-- **Response Contoh (200 OK):**
+### 1. Health Check
+- **Endpoint:** `GET /health`
+- **Autentikasi:** Tidak ada
+- **Contoh Respons (200 OK):**
   ```json
   {
     "status": "ok",
@@ -106,12 +95,12 @@ uvicorn app:app --host 127.0.0.1 --port 8000 --reload
   }
   ```
 
-### 2. Hitung Bahaya Seismik (Calculate Hazard)
-- **URL:** `POST /calculate-hazard`
-- **Headers Required:**
+### 2. Hitung Bahaya Seismik
+- **Endpoint:** `POST /calculate-hazard`
+- **Header:**
   - `Content-Type: application/json`
-  - `X-API-Key: suar_secret_key_123` (atau sesuai `OPENQUAKE_API_KEY`)
-- **Request Body Contoh:**
+  - `X-API-Key: <OPENQUAKE_API_KEY>` (wajib apabila `OPENQUAKE_API_KEY` disetel)
+- **Contoh Request Body:**
   ```json
   {
     "eq_params": {
@@ -130,46 +119,28 @@ uvicorn app:app --host 127.0.0.1 --port 8000 --reload
         "latitude": -7.79,
         "longitude": 110.36,
         "vs30": 270.0
-      },
-      {
-        "deviceId": "user_device_002",
-        "latitude": -7.89,
-        "longitude": 110.45,
-        "vs30": 450.0
       }
     ]
   }
   ```
-- **Response Contoh (200 OK):**
+  *(Endpoint juga menerima alias `earthquake` dan `devices` sebagai pengganti `eq_params` dan `users`.)*
+- **Contoh Respons (200 OK):**
   ```json
   [
     {
       "deviceId": "user_device_001",
       "pga": 0.2451,
       "mmi": 7.26
-    },
-    {
-      "deviceId": "user_device_002",
-      "pga": 0.1823,
-      "mmi": 6.74
     }
   ]
   ```
 
 ---
 
-## 🛠️ Skrip Utilitas & Diagnostik
+## Skrip Diagnostik Database
 
-### 1. Verifikasi Koneksi & Setup Database (`verify_db_setup.py`)
-Mengecek kestabilan koneksi PostgreSQL Supabase, keberadaan ekstensi PostGIS, tabel raster (`vs30_soil_raster`, `slab2_depth_raster`), dan tabel point grid (`vs30_soil_points`, `slab2_points`).
+`verify_db_setup.py` memeriksa koneksi PostgreSQL/Supabase, ekstensi `postgis` dan `postgis_raster`, serta tabel `user_devices`, `vs30_soil_raster`, `slab2_depth_raster`, `slab2_unc_raster`, `vs30_soil_points`, dan `slab2_points`:
 
 ```bash
 python verify_db_setup.py "postgresql://user:password@host:5432/database"
-```
-
-### 2. Konversi GeoTIFF ke Point Grid SQL (`tiff_to_points.py`)
-Mengonversi berkas GeoTIFF $V_{s30}$ atau Slab2 menjadi skrip SQL `INSERT` untuk pengujian *KNN spatial index operator* (`<->`) di PostgreSQL jika fitur raster dibatasi.
-
-```bash
-python tiff_to_points.py vs30_indonesia.tif vs30_soil_points vs30_insert.sql 10
 ```
