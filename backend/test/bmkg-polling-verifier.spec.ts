@@ -28,7 +28,7 @@ describe('BMKG 1-Hour Polling Deduplication Verification Suite (Task 6.1)', () =
     }),
     create: jest.fn().mockImplementation((dto: Partial<EarthquakeAlert>) => dto as EarthquakeAlert),
     save: jest.fn().mockImplementation((alert: EarthquakeAlert) => {
-      const saved = { id: `uuid-${Date.now()}`, ...alert } as EarthquakeAlert;
+      const saved = { ...alert, id: alert.id ?? `uuid-${Date.now()}` } as EarthquakeAlert;
       dbStore.set(alert.bmkgId, saved);
       return Promise.resolve(saved);
     }),
@@ -126,7 +126,6 @@ describe('BMKG 1-Hour Polling Deduplication Verification Suite (Task 6.1)', () =
       }
     }
 
-    // VERIFICATION ASSERTIONS
     expect(processedNewCount).toBe(1);
     expect(duplicateSkippedCount).toBe(119);
     expect(dbStore.size).toBe(1);
@@ -172,7 +171,7 @@ describe('BMKG 1-Hour Polling Deduplication Verification Suite (Task 6.1)', () =
       },
     };
 
-    // Cycle 1 to 60 (First 30 minutes) -> Earthquake 1
+    // Cycle 1 to 60: initial earthquake
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(earthquake1),
@@ -184,7 +183,7 @@ describe('BMKG 1-Hour Polling Deduplication Verification Suite (Task 6.1)', () =
 
     expect(dbStore.size).toBe(1);
 
-    // Cycle 61 to 120 (Second 30 minutes) -> Earthquake 2 published by BMKG
+    // Cycle 61 to 120: second distinct earthquake
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(earthquake2),

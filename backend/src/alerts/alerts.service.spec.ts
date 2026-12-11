@@ -367,6 +367,54 @@ describe('AlertsService', () => {
       await expect(service.pollBmkg()).resolves.not.toThrow();
       expect(alertRepository.findOne).not.toHaveBeenCalled();
     });
+
+    it('should handle BMKG gempaterkini array payload and decimal depth', async () => {
+      const mockArrayPayload = {
+        Infogempa: {
+          gempa: [
+            {
+              Tanggal: '05 Jul 2026',
+              Jam: '10:00:00 WIB',
+              DateTime: '2026-07-05T03:00:00+00:00',
+              Coordinates: '-7.79,110.36',
+              Magnitude: '5.4',
+              Kedalaman: '10.5 km',
+              Wilayah: 'Selatan Yogyakarta',
+              Potensi: 'Tidak berpotensi tsunami',
+            },
+          ],
+        },
+      };
+
+      global.fetch = jest.fn().mockImplementation((url: string) => {
+        if (url.includes('calculate-hazard')) {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve([]),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(mockArrayPayload),
+        });
+      });
+
+      mockAlertRepository.findOne.mockResolvedValue(null);
+      mockAlertRepository.create.mockImplementation((dto) => dto);
+      mockAlertRepository.save.mockImplementation((dto) =>
+        Promise.resolve({ id: 'array-id', ...dto }),
+      );
+
+      await service.pollBmkg();
+
+      expect(alertRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          magnitude: 5.4,
+          depth: '10.5 km',
+          isBroadcasted: true,
+        }),
+      );
+    });
   });
 
   describe('isJawaBaliRegion', () => {

@@ -165,9 +165,6 @@ async function main() {
   let createdShelterId = '';
   let geoJsonEtag = '';
 
-  // ----------------------------------------------------
-  // MODUL 1: Diagnostik & Health Check System
-  // ----------------------------------------------------
   await runTestCase(
     'TC-SYS-01',
     'Modul 1: System Diagnostics',
@@ -200,9 +197,6 @@ async function main() {
     },
   );
 
-  // ----------------------------------------------------
-  // MODUL 2: Device Onboarding & Spasial Vs30
-  // ----------------------------------------------------
   await runTestCase(
     'TC-DEV-01',
     'Modul 2: Device & Vs30 Tracking',
@@ -246,9 +240,6 @@ async function main() {
     },
   );
 
-  // ----------------------------------------------------
-  // MODUL 3: Tsunami Red Zone GeoJSON & Tile Engine
-  // ----------------------------------------------------
   await runTestCase(
     'TC-TSU-01a',
     'Modul 3: Tsunami Red Zone',
@@ -320,9 +311,6 @@ async function main() {
     },
   );
 
-  // ----------------------------------------------------
-  // MODUL 4: BMKG EWS Polling, Simulasi & Broadcast
-  // ----------------------------------------------------
   await runTestCase(
     'TC-ALT-01',
     'Modul 4: BMKG EWS & Notifikasi',
@@ -385,9 +373,6 @@ async function main() {
     },
   );
 
-  // ----------------------------------------------------
-  // MODUL 5: Personal Impact Assessment
-  // ----------------------------------------------------
   await runTestCase(
     'TC-IMP-01',
     'Modul 5: Personal Impact',
@@ -416,9 +401,6 @@ async function main() {
     },
   );
 
-  // ----------------------------------------------------
-  // MODUL 6: Shelter Routing & Evacuee Capacity
-  // ----------------------------------------------------
   await runTestCase(
     'TC-SHL-01',
     'Modul 6: Shelter & Evacuee Sync',
@@ -493,9 +475,6 @@ async function main() {
     },
   );
 
-  // ----------------------------------------------------
-  // FINAL SUMMARY REPORT
-  // ----------------------------------------------------
   console.log(`\n${colors.bright}${colors.blue}====================================================`);
   console.log(` E2E TEST EXECUTION SUMMARY REPORT`);
   console.log(`====================================================${colors.reset}`);

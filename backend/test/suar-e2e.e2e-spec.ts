@@ -24,7 +24,6 @@ describe('SUAR App Full E2E Test Suite', () => {
     }
   });
 
-  // MODUL 1: Diagnostik & Health Check System
   describe('Modul 1: System Diagnostics', () => {
     it('TC-SYS-01: Health Check REST API (GET /health)', async () => {
       const res = await request(app.getHttpServer()).get('/health').expect(200);
@@ -43,7 +42,6 @@ describe('SUAR App Full E2E Test Suite', () => {
     });
   });
 
-  // MODUL 2: Device Onboarding & Spasial Soil Amplification (Vs30)
   describe('Modul 2: Device Onboarding & Spasial Vs30', () => {
     it('TC-DEV-01: Registrasi Perangkat & FCM Token (POST /devices/register)', async () => {
       const payload = {
@@ -81,7 +79,6 @@ describe('SUAR App Full E2E Test Suite', () => {
     });
   });
 
-  // MODUL 3: Tsunami Red Zone GeoJSON & Tile Engine
   describe('Modul 3: Tsunami Red Zone & Tile Engine', () => {
     it('TC-TSU-01a: Stream GeoJSON Zona Merah Tsunami Jawa-Bali (GET /tsunami/geojson/jawa-bali)', async () => {
       const res = await request(app.getHttpServer())
@@ -127,7 +124,6 @@ describe('SUAR App Full E2E Test Suite', () => {
     });
   });
 
-  // MODUL 4: BMKG EWS Polling, Simulasi & Notifikasi Push Broadcast
   describe('Modul 4: BMKG EWS & Simulation', () => {
     it('TC-ALT-01: Manual Polling Trigger BMKG API (POST /alerts/trigger-poll)', async () => {
       const res = await request(app.getHttpServer())
@@ -175,7 +171,6 @@ describe('SUAR App Full E2E Test Suite', () => {
     });
   });
 
-  // MODUL 5: Kalkulasi Dampak Spesifik Pengguna (Personal Impact)
   describe('Modul 5: Personal Impact Assessment', () => {
     it('TC-IMP-01: Kalkulasi Dampak Personal Pengguna (POST /alerts/calculate-impact)', async () => {
       const payload = {
@@ -194,7 +189,6 @@ describe('SUAR App Full E2E Test Suite', () => {
     });
   });
 
-  // MODUL 6: Shelter Routing & Evacuee Capacity Management
   describe('Modul 6: Shelter Routing & Capacity Management', () => {
     it('TC-SHL-01: Seed 19 Titik Evakuasi Resmi BPBD Bantul (POST /shelters/seed)', async () => {
       const res = await request(app.getHttpServer())

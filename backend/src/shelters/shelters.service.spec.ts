@@ -4,7 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SheltersService } from './shelters.service';
-import { Shelter } from './entities/shelter.entity';
+import { Shelter, ShelterType } from './entities/shelter.entity';
 import { CreateShelterDto } from './dto/create-shelter.dto';
 
 describe('SheltersService (SSOT & Real-time Event Verification)', () => {
@@ -63,7 +63,7 @@ describe('SheltersService (SSOT & Real-time Event Verification)', () => {
     it('should save shelter with type TPS/TPA into canonical DB store and emit shelter.created event', async () => {
       const dto: CreateShelterDto = {
         name: 'Gedung Olahraga Kota',
-        type: 'TPA',
+        type: ShelterType.TPA,
         latitude: -6.2,
         longitude: 106.81,
         capacity: 500,
@@ -93,7 +93,7 @@ describe('SheltersService (SSOT & Real-time Event Verification)', () => {
 
     it('should generate fallback name if name is omitted', async () => {
       const dto: CreateShelterDto = {
-        type: 'TPS',
+        type: ShelterType.TPS,
         latitude: -7.97,
         longitude: 110.28,
       };
@@ -160,7 +160,7 @@ describe('SheltersService (SSOT & Real-time Event Verification)', () => {
     });
 
     it('should filter by type when type is TPS or TPA', async () => {
-      await service.getAllShelters('TPS');
+      await service.getAllShelters(ShelterType.TPS);
       expect(mockQueryBuilder.where).toHaveBeenCalledWith('shelter.type = :type', { type: 'TPS' });
     });
   });
