@@ -1,47 +1,49 @@
 import os
-import math
+import gradio as gr
 import numpy as np
-from fastapi import FastAPI, HTTPException, Header, Security, status, Depends
+from fastapi import FastAPI, HTTPException, Header, status, Depends
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 
-# OpenQuake hazardlib imports
 from openquake.hazardlib.gsim.boore_2014 import BooreEtAl2014
 from openquake.hazardlib.gsim.abrahamson_2015 import AbrahamsonEtAl2015SInter, AbrahamsonEtAl2015SSlab
 from openquake.hazardlib.contexts import RuptureContext
 from openquake.hazardlib.imt import PGA
 
-from fastapi.middleware.cors import CORSMiddleware
-
 app = FastAPI(title="SUAR EWS OpenQuake Hazard Microservice")
 
-# Enable CORS for cross-origin requests from NestJS backend / Swagger
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Load .env file if available (for local development)
 try:
     from dotenv import load_dotenv
     load_dotenv()
 except ImportError:
     pass
 
-# Retrieve API Key strictly from environment variable
 API_KEY = os.getenv("OPENQUAKE_API_KEY")
+ALLOW_UNAUTHENTICATED = os.getenv("ALLOW_UNAUTHENTICATED_OPENQUAKE", "false").lower() == "true"
 
 async def verify_api_key(x_api_key: Optional[str] = Header(None)):
-    # Enforce API Key verification if configured in environment
-    if API_KEY:
-        if not x_api_key or x_api_key != API_KEY:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or missing API Key (X-API-Key header required)"
-            )
+    # Fail closed unless unauthenticated local development is explicitly enabled.
+    if not API_KEY:
+        if ALLOW_UNAUTHENTICATED:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="OPENQUAKE_API_KEY is not configured on the server"
+        )
+    if not x_api_key or x_api_key != API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API Key (X-API-Key header required)"
+        )
 
 class EqParams(BaseModel):
     magnitude: float
@@ -92,7 +94,7 @@ def health_check():
 
 @app.post("/calculate-hazard", response_model=List[HazardResponseItem], dependencies=[Depends(verify_api_key)])
 def calculate_hazard(request: HazardRequest):
-    # Support both eq_params/users and earthquake/devices naming conventions
+    # Accept both eq_params/users and earthquake/devices payload conventions.
     eq = request.eq_params or request.earthquake
     users = request.users or request.devices
 
@@ -107,7 +109,6 @@ def calculate_hazard(request: HazardRequest):
     slab2_unc = eq.slab2_unc
     region_passed = eq.region
 
-    # Tectonic Region Classification based on passed region, Slab2, or depth fallback
     if region_passed and region_passed in ["shallow_crustal", "crustal"]:
         region = "crustal"
     elif region_passed and region_passed in ["subduction_interface", "interface"]:
@@ -125,7 +126,6 @@ def calculate_hazard(request: HazardRequest):
         else:
             region = "intraslab"
     else:
-        # Fallback to static boundaries:
         if depth < 30.0:
             region = "crustal"
         elif 30.0 <= depth <= 60.0:
@@ -133,20 +133,17 @@ def calculate_hazard(request: HazardRequest):
         else:
             region = "intraslab"
 
-    # GMPE selection
     if region == "crustal":
         gsim = BooreEtAl2014()
     elif region == "interface":
         gsim = AbrahamsonEtAl2015SInter()
-    else:  # intraslab
+    else:
         gsim = AbrahamsonEtAl2015SSlab()
 
-    # Prepare inputs for GSIM
     lons_user = np.array([u.longitude for u in users])
     lats_user = np.array([u.latitude for u in users])
     vs30s = np.array([u.vs30 for u in users])
 
-    # Calculate Joyner-Boore distance
     rjb = haversine_vectorized(lon_eq, lat_eq, lons_user, lats_user)
 
     ctx = RuptureContext()
@@ -154,19 +151,17 @@ def calculate_hazard(request: HazardRequest):
     ctx.vs30 = vs30s
 
     if region == "crustal":
-        ctx.rake = 90.0  # default reverse faulting
+        ctx.rake = 90.0  # Default reverse faulting for shallow crustal GMPE
         ctx.rjb = rjb
     elif region == "interface":
         ctx.backarc = np.zeros_like(vs30s, dtype=bool)
-        # Rupture distance approximated by hypocentral distance
+        # Approximate rupture distance with hypocentral distance
         ctx.rrup = np.sqrt(rjb**2 + depth**2)
-    else:  # intraslab
+    else:
         ctx.backarc = np.zeros_like(vs30s, dtype=bool)
         ctx.hypo_depth = depth
-        # Hypocentral distance
         ctx.rhypo = np.sqrt(rjb**2 + depth**2)
 
-    # Compute peak ground acceleration
     imt = PGA()
     num_sites = len(vs30s)
     mean = np.zeros((1, num_sites))
@@ -176,13 +171,12 @@ def calculate_hazard(request: HazardRequest):
 
     gsim.compute(ctx, [imt], mean, sig, tau, phi)
 
-    # mean is ln(PGA in g)
+    # OpenQuake returns mean as ln(PGA in g); clamp floor before log10 to avoid -inf.
     pga_g = np.exp(mean[0])
-    pga_gal = pga_g * 980.665
+    pga_gal = np.maximum(pga_g * 980.665, 1e-12)
 
-    # Wald et al. (1999) MMI conversion: MMI = 3.66 * log10(PGA_gal) - 1.66
+    # Wald et al. (1999) MMI conversion; clamp to valid MMI bounds [1.0, 12.0]
     mmis = 3.66 * np.log10(pga_gal) - 1.66
-    # Clip intensity to valid MMI bounds [1.0, 12.0]
     mmis = np.clip(mmis, 1.0, 12.0)
 
     results = []
@@ -195,9 +189,6 @@ def calculate_hazard(request: HazardRequest):
 
     return results
 
-import gradio as gr
-
-# Define Gradio UI for Hugging Face Space launcher
 with gr.Blocks(title="SUAR EWS OpenQuake Microservice") as demo:
     gr.Markdown("# 🌋 SUAR EWS OpenQuake Hazard Microservice")
     gr.Markdown("Stateless Python FastAPI microservice for high-precision seismic ground motion calculation.")
@@ -206,7 +197,6 @@ with gr.Blocks(title="SUAR EWS OpenQuake Microservice") as demo:
     gr.Markdown("- **Calculate Hazard:** `POST /calculate-hazard`")
     gr.Markdown("- **Interactive Swagger Docs:** `GET /docs`")
 
-# Mount FastAPI onto Gradio root app
 app = gr.mount_gradio_app(app, demo, path="/")
 
 if __name__ == "__main__":

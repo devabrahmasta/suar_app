@@ -21,7 +21,6 @@ def verify_supabase_setup(conn_str: str):
         print(e)
         return
 
-    # 1. Check PostGIS extensions
     print("--- Checking PostGIS Extensions ---")
     try:
         cur.execute("SELECT extname, extversion FROM pg_extension WHERE extname LIKE 'postgis%';")
@@ -37,7 +36,6 @@ def verify_supabase_setup(conn_str: str):
     except Exception as e:
         print("Error checking extensions:", e)
 
-    # 2. Check Tables Existence
     print("\n--- Checking Table Existence ---")
     target_tables = [
         "user_devices",
@@ -63,7 +61,6 @@ def verify_supabase_setup(conn_str: str):
             status = "✅ EXISTS" if table in existing_tables else "❌ MISSING"
             print(f" - Table '{table}': {status}")
             
-            # If table exists, check row/pixel count
             if table in existing_tables:
                 try:
                     if "raster" in table:
@@ -81,7 +78,6 @@ def verify_supabase_setup(conn_str: str):
         print("Error checking tables:", e)
         conn.rollback()
 
-    # 3. Test Raster query (Option A verification)
     if "vs30_soil_raster" in existing_tables:
         print("\n--- Testing PostGIS Raster Read (Option A) ---")
         print("Running test query: Extracting Vs30 value at Yogyakarta coordinate (-7.79, 110.36)...")
@@ -103,7 +99,6 @@ def verify_supabase_setup(conn_str: str):
             print("   Please consider using Option B (Point Grid Fallback) as documented in the implementation plan.")
             conn.rollback()
 
-    # 4. Test Point Grid query (Option B verification)
     if "vs30_soil_points" in existing_tables:
         print("\n--- Testing Point Grid Query (Option B) ---")
         print("Running test query: Finding nearest Vs30 point using GIST index <-> operator...")
