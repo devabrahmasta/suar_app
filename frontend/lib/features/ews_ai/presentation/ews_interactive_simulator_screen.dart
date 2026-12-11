@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:suar_app/core/services/suar_backend_service.dart';
 import 'package:suar_app/core/services/notification_service.dart';
+import 'package:suar_app/core/utils/alert_text_utils.dart';
 import 'package:suar_app/features/ews_ai/presentation/ews_provider.dart';
 import 'package:suar_app/features/ews_ai/domain/gempa_model.dart';
 import 'package:suar_app/features/map_evacuation/presentation/map_provider.dart';
@@ -52,13 +53,12 @@ class _EwsInteractiveSimulatorScreenState
         final pos = await locService.getCurrentPosition();
         setState(() {
           _userLocation = LatLng(pos.latitude, pos.longitude);
-          // Default epicenter is offset slightly south to Yogyakarta waters
+          // Offset default epicenter slightly south toward Yogyakarta waters.
           _epicenter = LatLng(pos.latitude - 1.2, pos.longitude - 0.5);
         });
         _mapController.move(_userLocation!, 7.5);
       } catch (e) {
         debugPrint('Simulator GPS Error: $e');
-        // Fallback default coordinates if GPS fails
         setState(() {
           _userLocation = const LatLng(-7.79, 110.36);
           _epicenter = const LatLng(-8.90, 109.80);
@@ -75,8 +75,7 @@ class _EwsInteractiveSimulatorScreenState
   }
 
   double _calculateLocalRadiusInMeters() {
-    final isTsunami =
-        _potensi.toLowerCase().contains('tsunami') || _magnitude >= 6.5;
+    final isTsunami = isTsunamiPotensi(_potensi) || _magnitude >= 6.5;
 
     double baseRadius = 50000.0;
     if (isTsunami) {
@@ -87,16 +86,16 @@ class _EwsInteractiveSimulatorScreenState
       baseRadius = 100000.0;
     }
 
-    // Parsing kedalaman (menghapus " km" jika ada)
     final depthVal =
         double.tryParse(_depth.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 10.0;
 
+    // Reduce impact radius for intermediate (>= 30 km) and deep (>= 70 km) earthquakes.
     if (depthVal >= 70.0) {
-      return baseRadius * 0.5; // Reduksi 50% untuk gempa dalam (>= 70 km)
+      return baseRadius * 0.5;
     } else if (depthVal >= 30.0) {
-      return baseRadius * 0.75; // Reduksi 25% untuk gempa menengah (30 - 69 km)
+      return baseRadius * 0.75;
     }
-    return baseRadius; // Gempa dangkal (<30 km) memiliki radius dampak maksimal
+    return baseRadius;
   }
 
   double _calculateDistanceInKm() {
@@ -146,7 +145,7 @@ class _EwsInteractiveSimulatorScreenState
           shakemapUrl: '',
         );
 
-        final isTsunami = _potensi.toLowerCase().contains('tsunami');
+        final isTsunami = isTsunamiPotensi(_potensi);
 
         ref
             .read(ewsProvider.notifier)
@@ -226,7 +225,6 @@ class _EwsInteractiveSimulatorScreenState
       ),
       body: Column(
         children: [
-          // 1. Map Section
           Expanded(
             flex: 4,
             child: Stack(
@@ -335,7 +333,6 @@ class _EwsInteractiveSimulatorScreenState
             ),
           ),
 
-          // 2. Control Form Section
           Expanded(
             flex: 5,
             child: Container(
@@ -343,7 +340,6 @@ class _EwsInteractiveSimulatorScreenState
               child: ListView(
                 padding: const EdgeInsets.all(16.0),
                 children: [
-                  // Distance feedback header
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -400,7 +396,6 @@ class _EwsInteractiveSimulatorScreenState
                   ),
                   const SizedBox(height: 16),
 
-                  // Magnitude Slider
                   Text(
                     'Magnitudo Gempa: ${_magnitude.toStringAsFixed(1)} Mw',
                     style: const TextStyle(fontWeight: FontWeight.bold),
@@ -419,7 +414,6 @@ class _EwsInteractiveSimulatorScreenState
                     },
                   ),
 
-                  // Tsunami dropdown
                   const Text(
                     'Potensi Tsunami',
                     style: TextStyle(fontWeight: FontWeight.bold),
@@ -448,7 +442,6 @@ class _EwsInteractiveSimulatorScreenState
                   ),
                   const SizedBox(height: 12),
 
-                  // Depth & Location fields
                   Row(
                     children: [
                       Expanded(
@@ -474,7 +467,6 @@ class _EwsInteractiveSimulatorScreenState
                   ),
                   const SizedBox(height: 20),
 
-                  // Trigger Button
                   SizedBox(
                     height: 50,
                     child: ElevatedButton.icon(

@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:dio/dio.dart';
+import '../../../core/config/app_config.dart';
+import '../../../core/utils/alert_text_utils.dart';
 import '../data/bmkg_service.dart';
 import '../data/location_service.dart';
 import '../data/inarisk_service.dart';
@@ -13,7 +14,14 @@ import '../../user/presentation/user_notifier.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/suar_backend_service.dart';
 
-final dioProvider = Provider<Dio>((ref) => Dio());
+final dioProvider = Provider<Dio>(
+  (ref) => Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 20),
+    ),
+  ),
+);
 
 final bmkgServiceProvider = Provider<BmkgService>((ref) {
   return BmkgService(ref.watch(dioProvider));
@@ -28,8 +36,11 @@ final inariskServiceProvider = Provider<InaRiskService>((ref) {
 });
 
 final geminiTriageServiceProvider = Provider<GeminiTriageService>((ref) {
-  final apiKey = dotenv.env['GEMINI_API_KEY'] ?? '';
-  return GeminiTriageService(apiKey: apiKey);
+  return GeminiTriageService(
+    apiKey: AppConfig.geminiApiKey,
+    modelName: AppConfig.geminiModel,
+    fallbackModelName: AppConfig.geminiFallbackModel,
+  );
 });
 
 final notificationPayloadProvider = StreamProvider<String?>((ref) {
@@ -48,9 +59,7 @@ class EwsAlertData {
   });
 }
 
-/// Kapan pengecekan ancaman EWS terakhir berhasil dijalankan (baik hasilnya
-/// ada ancaman maupun tidak). Dipakai untuk caption "diambil sejak HH:mm"
-/// di halaman alert saat sedang offline.
+/// Timestamp of the last completed EWS check, used for the offline alert caption.
 class LastEwsCheckNotifier extends Notifier<DateTime?> {
   @override
   DateTime? build() => null;
@@ -100,10 +109,6 @@ class EwsNotifier extends AsyncNotifier<EwsAlertData?> {
           'EwsNotifier: Koordinat GPS didapatkan: ($currentLat, $currentLng), Speed: $currentSpeed m/s',
         );
 
-        // Kirim pembaruan lokasi secara teroptimasi ke backend
-        debugPrint(
-          'EwsNotifier: Menjalankan sinkronisasi lokasi GPS ke backend...',
-        );
         final backendService = ref.read(suarBackendServiceProvider);
         await backendService.updateLocationWithOptimization(
           deviceId: user.deviceId,
@@ -181,9 +186,9 @@ class EwsNotifier extends AsyncNotifier<EwsAlertData?> {
       }
 
       final mag = double.tryParse(gempa.magnitude) ?? 0.0;
-      final isTsunami = gempa.potensi.toLowerCase().contains('tsunami');
+      final isTsunami = isTsunamiPotensi(gempa.potensi);
 
-      // Evaluasi umur gempa agar data BMKG masa lalu (> 2 jam) tidak memicu peringatan aktif
+      // Ignore stale BMKG events older than 2 hours
       bool isStale = false;
       final gempaTime = DateTime.tryParse(gempa.dateTime);
       if (gempaTime != null) {

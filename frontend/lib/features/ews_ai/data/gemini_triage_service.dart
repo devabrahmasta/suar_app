@@ -2,19 +2,35 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
+import 'package:suar_app/core/config/app_config.dart';
+import 'package:suar_app/core/utils/alert_text_utils.dart';
 import '../domain/gempa_model.dart';
 import '../domain/triage_result_model.dart';
 import '../../user/domain/user_model.dart';
 
 class GeminiTriageService {
   final String apiKey;
-  late final GenerativeModel _model;
+  final String modelName;
+  final String fallbackModelName;
+  late final GenerativeModel _primaryModel;
+  late final GenerativeModel _fallbackModel;
 
-  GeminiTriageService({required this.apiKey}) {
-    _model = GenerativeModel(
-      model: 'gemini-3.5-flash-lite',
-      apiKey: apiKey.isNotEmpty ? apiKey : 'mock_key',
-      generationConfig: GenerationConfig(responseMimeType: 'application/json'),
+  GeminiTriageService({
+    required this.apiKey,
+    this.modelName = AppConfig.geminiModel,
+    this.fallbackModelName = AppConfig.geminiFallbackModel,
+  }) {
+    final effectiveKey = apiKey.isNotEmpty ? apiKey : 'mock_key';
+    final config = GenerationConfig(responseMimeType: 'application/json');
+    _primaryModel = GenerativeModel(
+      model: modelName,
+      apiKey: effectiveKey,
+      generationConfig: config,
+    );
+    _fallbackModel = GenerativeModel(
+      model: fallbackModelName,
+      apiKey: effectiveKey,
+      generationConfig: config,
     );
   }
 
@@ -91,14 +107,14 @@ Keluarkan hasil analisis murni DALAM FORMAT JSON SAJA seperti ini (TANPA blok ko
 }
 ''';
 
-      final response = await _model.generateContent([Content.text(prompt)]);
+      final response = await _generateWithFallback(prompt);
       final String responseText = response.text ?? '{}';
       final Map<String, dynamic> jsonMap = jsonDecode(responseText);
 
       return TriageResult.fromJson(jsonMap);
     } catch (e) {
       debugPrint('GeminiTriageService Fallback ke Protokol Lokal ($e)');
-      final bool isTsunami = gempa.potensi.toLowerCase().contains('tsunami');
+      final bool isTsunami = isTsunamiPotensi(gempa.potensi);
       final bool daruratKritis = isTsunami && isDiZonaMerah;
 
       final bool hasSpecialNeeds = user.specialNeeds != 'Tidak Ada';
@@ -141,6 +157,20 @@ Keluarkan hasil analisis murni DALAM FORMAT JSON SAJA seperti ini (TANPA blok ko
           aktifkanPeta: false,
         );
       }
+    }
+  }
+
+  Future<GenerateContentResponse> _generateWithFallback(String prompt) async {
+    try {
+      return await _primaryModel.generateContent([Content.text(prompt)]);
+    } catch (primaryError) {
+      if (fallbackModelName.isEmpty || fallbackModelName == modelName) {
+        rethrow;
+      }
+      debugPrint(
+        'GeminiTriageService: Primary model $modelName failed ($primaryError), retrying $fallbackModelName',
+      );
+      return await _fallbackModel.generateContent([Content.text(prompt)]);
     }
   }
 }

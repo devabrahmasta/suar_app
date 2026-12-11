@@ -1,10 +1,5 @@
-/// Menentukan headline alert dari field `potensi` (mis. dari BMKG).
-///
-/// Field ini biasanya singkat ("Tidak berpotensi tsunami"), tapi headline
-/// UI cuma punya ruang terbatas — kalau suatu saat sumber data (API BMKG,
-/// backend, atau data uji) ngirim teks yang kepanjangan, jangan asal
-/// ditampilkan mentah-mentah sebagai judul besar (bisa merusak layout).
-/// Sebagai gantinya, jatuh balik ke teks pendek standar.
+/// Resolves a short alert headline from `potensi`, falling back when empty
+/// or exceeding [maxLength] so long strings do not break the banner layout.
 String resolveAlertHeadline(
   String potensi, {
   required String fallback,
@@ -15,4 +10,12 @@ String resolveAlertHeadline(
     return fallback;
   }
   return trimmed.toUpperCase();
+}
+
+/// Returns true only when `potensi` indicates tsunami danger, excluding
+/// BMKG's `"Tidak berpotensi tsunami"` phrasing.
+bool isTsunamiPotensi(String potensi) {
+  final normalized = potensi.toLowerCase();
+  return normalized.contains('tsunami') &&
+      !normalized.contains('tidak berpotensi');
 }

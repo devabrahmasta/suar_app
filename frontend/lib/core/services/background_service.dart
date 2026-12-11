@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:workmanager/workmanager.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
+import 'package:suar_app/core/utils/alert_text_utils.dart';
 import 'package:suar_app/features/ews_ai/data/bmkg_service.dart';
 import 'package:suar_app/core/services/notification_service.dart';
 import 'package:geolocator/geolocator.dart';
@@ -11,7 +12,12 @@ void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final dio = Dio();
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 20),
+        ),
+      );
       final bmkgService = BmkgService(dio);
 
       final latestGempa = await bmkgService.fetchLatestEarthquake();
@@ -22,25 +28,25 @@ void callbackDispatcher() {
       if (lastGempaTime != latestGempa.dateTime) {
         await prefs.setString('last_gempa_time_bg', latestGempa.dateTime);
 
-        // Cek umur gempa agar gempa lama dari BMKG tidak memicu sirine notifikasi
+        // Ignore stale BMKG events so old earthquakes do not trigger alarms
         final gempaTime = DateTime.tryParse(latestGempa.dateTime);
         if (gempaTime != null) {
           final ageInMinutes = DateTime.now()
               .toUtc()
               .difference(gempaTime.toUtc())
               .inMinutes;
-          // Jika instalasi/run pertama dan gempa > 30 menit, atau gempa > 60 menit lalu: abaikan notifikasi
+          // Skip events older than 30 min on first run, or older than 60 min afterwards
           if ((isFirstRun && ageInMinutes > 30) || ageInMinutes > 60) {
             debugPrint(
               "Background task: Gempa diabaikan karena kejadian sudah berlalu ($ageInMinutes menit lalu).",
             );
-            return Future.value(true);
+            return true;
           }
         }
 
         bool isDanger = false;
         final mag = double.tryParse(latestGempa.magnitude) ?? 0.0;
-        final isTsunami = latestGempa.potensi.toLowerCase().contains('tsunami');
+        final isTsunami = isTsunamiPotensi(latestGempa.potensi);
 
         if (isTsunami || mag >= 7.0) {
           isDanger = true;
@@ -49,20 +55,24 @@ void callbackDispatcher() {
             final position = await Geolocator.getLastKnownPosition();
             if (position != null) {
               final coords = latestGempa.coordinates.split(',');
-              final latGempa = double.tryParse(coords[0].trim()) ?? 0.0;
-              final lngGempa = double.tryParse(coords[1].trim()) ?? 0.0;
+              if (coords.length >= 2) {
+                final latGempa = double.tryParse(coords[0].trim()) ?? 0.0;
+                final lngGempa = double.tryParse(coords[1].trim()) ?? 0.0;
 
-              final distMeters = Geolocator.distanceBetween(
-                position.latitude,
-                position.longitude,
-                latGempa,
-                lngGempa,
-              );
-              final distKm = distMeters / 1000;
+                final distMeters = Geolocator.distanceBetween(
+                  position.latitude,
+                  position.longitude,
+                  latGempa,
+                  lngGempa,
+                );
+                final distKm = distMeters / 1000;
 
-              if (mag >= 6.0 && distKm <= 1000) {
-                isDanger = true;
-              } else if (mag >= 5.0 && distKm <= 500) {
+                if (mag >= 6.0 && distKm <= 1000) {
+                  isDanger = true;
+                } else if (mag >= 5.0 && distKm <= 500) {
+                  isDanger = true;
+                }
+              } else {
                 isDanger = true;
               }
             } else {
@@ -84,10 +94,10 @@ void callbackDispatcher() {
           );
         }
       }
-      return Future.value(true);
+      return true;
     } catch (e) {
       debugPrint("Background task error: $e");
-      return Future.value(true);
+      return true;
     }
   });
 }

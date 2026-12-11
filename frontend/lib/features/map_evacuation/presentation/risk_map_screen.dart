@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:suar_app/core/theme/app_colors.dart';
+import 'package:suar_app/core/utils/alert_text_utils.dart';
 import 'package:suar_app/core/widgets/icon_circle_badge.dart';
 import 'map_provider.dart';
 
@@ -53,9 +54,7 @@ class _RiskMapScreenState extends ConsumerState<RiskMapScreen>
     return LatLng(lat, lng);
   }
 
-  /// Menganimasikan kamera peta secara halus ke [destLocation], lalu
-  /// menjalankan [onComplete] setelah animasi selesai (mis. membuka
-  /// detail gempa).
+  /// Smoothly animates the map camera to [destLocation], then invokes [onComplete].
   void _animatedMapMove(
     LatLng destLocation,
     double destZoom, {
@@ -106,9 +105,7 @@ class _RiskMapScreenState extends ConsumerState<RiskMapScreen>
     controller.forward();
   }
 
-  /// Saat item gempa di-tap: minimize dulu panel Gempa Terbaru supaya
-  /// tidak menutupi peta, baru kamera bergerak ke titik gempa, lalu
-  /// detail gempanya muncul.
+  /// Minimizes the bottom sheet before moving the camera so the map stays unobstructed.
   Future<void> _onGempaItemTap(Map<String, dynamic> gempa) async {
     final point = _parseGempaCoords(gempa);
     if (point == null) return;
@@ -156,7 +153,7 @@ class _RiskMapScreenState extends ConsumerState<RiskMapScreen>
             final jam = gempa['Jam'] ?? '-';
             final kedalaman = gempa['Kedalaman'] ?? '-';
             final potensi = gempa['Potensi'] ?? '-';
-            final isTsunami = potensi.toLowerCase().contains('tsunami');
+            final isTsunami = isTsunamiPotensi(potensi);
 
             return Container(
               padding: const EdgeInsets.all(24),
@@ -297,7 +294,7 @@ class _RiskMapScreenState extends ConsumerState<RiskMapScreen>
     );
   }
 
-  /// Menutup panel ke ukuran snap terdekat dari posisi drag saat ini.
+  /// Snaps the bottom sheet to the nearest defined snap size.
   void _snapSheetToNearest() {
     if (!_sheetController.isAttached) return;
     final current = _sheetController.size;
@@ -317,9 +314,7 @@ class _RiskMapScreenState extends ConsumerState<RiskMapScreen>
     );
   }
 
-  /// Drag handle (dash abu-abu) bisa langsung ditarik untuk stretch panel,
-  /// tanpa harus melalui list (yang scroll-nya bisa bentrok dengan gesture
-  /// resize saat konten sudah panjang).
+  /// Allows dragging the sheet directly via its handle to avoid list scroll conflicts.
   Widget _buildDragHandle() {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -524,7 +519,6 @@ class _RiskMapScreenState extends ConsumerState<RiskMapScreen>
                     userAgentPackageName: 'com.suar.app',
                   ),
 
-                  // TITIK GEMPA LIVE
                   if (recentQuakesAsync.value != null)
                     MarkerLayer(
                       markers: recentQuakesAsync.value!.map((gempa) {
@@ -551,7 +545,6 @@ class _RiskMapScreenState extends ConsumerState<RiskMapScreen>
                       }).toList(),
                     ),
 
-                  // TITIK LOKASI USER
                   MarkerLayer(
                     markers: [
                       Marker(
@@ -659,7 +652,6 @@ class _RipplePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
 
-    // Outer ripple
     final outerScale = 0.4 + (0.6 * animationValue);
     final outerOpacity = 0.4 * (1.0 - animationValue);
     final outerRadius = (size.width / 2) * outerScale;
@@ -670,13 +662,11 @@ class _RipplePainter extends CustomPainter {
 
     canvas.drawCircle(center, outerRadius, outerPaint);
 
-    // Middle circle
     final middlePaint = Paint()
       ..color = color.withValues(alpha: 0.3)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, size.width * 0.25, middlePaint);
 
-    // Inner circle
     final innerPaint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
