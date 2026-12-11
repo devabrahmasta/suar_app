@@ -10,6 +10,8 @@ import {
   Req,
   HttpStatus,
   NotFoundException,
+  ParseFloatPipe,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { TsunamiService } from './tsunami.service';
 import { ApiTags, ApiOperation, ApiResponse, ApiQuery, ApiParam } from '@nestjs/swagger';
@@ -77,12 +79,10 @@ export class TsunamiController {
   @ApiQuery({ name: 'latitude', type: Number, example: -8.02 })
   @ApiQuery({ name: 'longitude', type: Number, example: 110.33 })
   async checkTsunamiQuery(
-    @Query('latitude') latitude: string,
-    @Query('longitude') longitude: string,
+    @Query('latitude', ParseFloatPipe) latitude: number,
+    @Query('longitude', ParseFloatPipe) longitude: number,
   ) {
-    const lat = parseFloat(latitude);
-    const lng = parseFloat(longitude);
-    return this.tsunamiService.checkTsunamiHazard(lat, lng);
+    return this.tsunamiService.checkTsunamiHazard(latitude, longitude);
   }
 
   @Get('tile/:z/:x/:y.svg')
@@ -94,16 +94,12 @@ export class TsunamiController {
   @ApiParam({ name: 'y', type: Number, example: 8412 })
   @Header('Cache-Control', 'public, max-age=86400')
   async getTsunamiSvgTile(
-    @Param('z') z: string,
-    @Param('x') x: string,
-    @Param('y') y: string,
+    @Param('z', ParseIntPipe) z: number,
+    @Param('x', ParseIntPipe) x: number,
+    @Param('y', ParseIntPipe) y: number,
     @Res() res: ExpressResponse,
   ) {
-    const svg = await this.tsunamiService.getTsunamiSvgTile(
-      parseInt(z, 10),
-      parseInt(x, 10),
-      parseInt(y, 10),
-    );
+    const svg = await this.tsunamiService.getTsunamiSvgTile(z, x, y);
     res.setHeader('Content-Type', 'image/svg+xml');
     return res.send(svg);
   }
@@ -117,16 +113,12 @@ export class TsunamiController {
   @ApiParam({ name: 'y', type: Number, example: 8412 })
   @Header('Cache-Control', 'public, max-age=86400')
   async getTsunamiMvtTile(
-    @Param('z') z: string,
-    @Param('x') x: string,
-    @Param('y') y: string,
+    @Param('z', ParseIntPipe) z: number,
+    @Param('x', ParseIntPipe) x: number,
+    @Param('y', ParseIntPipe) y: number,
     @Res() res: ExpressResponse,
   ) {
-    const pbf = await this.tsunamiService.getTsunamiMvtTile(
-      parseInt(z, 10),
-      parseInt(x, 10),
-      parseInt(y, 10),
-    );
+    const pbf = await this.tsunamiService.getTsunamiMvtTile(z, x, y);
     res.setHeader('Content-Type', 'application/x-protobuf');
     return res.send(pbf);
   }

@@ -24,13 +24,16 @@ import { TsunamiModule } from './tsunami/tsunami.module';
         const databaseUrl = configService.get<string>('DATABASE_URL');
         const dbSsl = configService.get<string>('DB_SSL');
         const useSsl = dbSsl === 'true' || (databaseUrl && !databaseUrl.includes('localhost'));
+        const shouldSynchronize =
+          configService.get<string>('TYPEORM_SYNCHRONIZE') === 'true' ||
+          configService.get<string>('NODE_ENV') !== 'production';
 
         if (databaseUrl) {
           return {
             type: 'postgres',
             url: databaseUrl,
             autoLoadEntities: true,
-            synchronize: true,
+            synchronize: shouldSynchronize,
             ssl: useSsl ? { rejectUnauthorized: false } : false,
           };
         }
@@ -43,7 +46,7 @@ import { TsunamiModule } from './tsunami/tsunami.module';
           password: configService.get<string>('DB_PASSWORD', 'suar_password'),
           database: configService.get<string>('DB_DATABASE', 'suar_db'),
           autoLoadEntities: true,
-          synchronize: true,
+          synchronize: shouldSynchronize,
           ssl: useSsl ? { rejectUnauthorized: false } : false,
         };
       },

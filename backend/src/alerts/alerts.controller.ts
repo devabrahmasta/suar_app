@@ -2,6 +2,7 @@ import { Controller, Post, Get, Body } from '@nestjs/common';
 import { AlertsService } from './alerts.service';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { CalculateImpactDto } from './dto/calculate-impact.dto';
+import { SimulateAlertDto } from './dto/simulate-alert.dto';
 
 @ApiTags('alerts')
 @Controller('alerts')
@@ -29,17 +30,7 @@ export class AlertsController {
     status: 201,
     description: 'Custom simulated earthquake processed successfully.',
   })
-  async simulateAlert(
-    @Body()
-    body: {
-      magnitude: number;
-      depth: string | number;
-      latitude: number;
-      longitude: number;
-      potensi: string;
-      wilayah: string;
-    },
-  ) {
+  async simulateAlert(@Body() body: SimulateAlertDto) {
     return this.alertsService.simulateAlert({
       ...body,
       depth: String(body.depth ?? '15'),
