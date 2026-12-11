@@ -1,144 +1,57 @@
-# BMKG Data Fetching Service & SHA-256 Deduplication Verification Report
-**Task ID**: 6.1 Service Pengambilan Data BMKG  
-**Role**: Backend Developer  
-**Date**: 26 July 2026  
-**Environment**: Staging / NestJS + PostgreSQL + TypeORM + Jest  
+# Laporan Verifikasi Layanan Polling BMKG dan Deduplikasi SHA-256
+
+**Modul:** Layanan Pengambilan Data BMKG (`AlertsService`)  
+**Lingkungan Uji:** NestJS + Jest (unit test dengan mock repository dan mock `global.fetch`)
 
 ---
 
-## 1. Executive Summary
+## 1. Ringkasan
 
-This report documents the re-verification of the **BMKG EWS (Early Warning System) Data Polling Service** for **Suar App**. The service continuously polls BMKG's TEWS API (`https://data.bmkg.go.id/DataMKG/TEWS/gempaterkini.json`) every 30 seconds (`@Interval(30000)`).
+Laporan ini mendokumentasikan mekanisme deduplikasi pada `AlertsService` yang mem-polling API BMKG setiap 30 detik (`@Interval(30000)`). Untuk mencegah penyimpanan data gempa ganda dan pengiriman push notification berulang, backend menghitung hash SHA-256 dari `DateTime` dan `Coordinates`.
 
-To prevent duplicate earthquake alert insertions and duplicate emergency push notifications, the backend implements deterministic **SHA-256 hash deduplication** based on the earthquake's timestamp (`DateTime`) and epicenter (`Coordinates`).
-
-A **1-Hour Polling Verification Test** (120 consecutive 30-second cycles) was conducted along with comprehensive Jest unit and integration test suites. **Result**: **0 duplicate alerts** entered the system (100% deduplication rate), and all 16 test cases passed.
+Verifikasi dilakukan melalui unit test Jest termasuk simulasi 120 siklus polling secara berurutan pada berkas [bmkg-polling-verifier.spec.ts](./test/bmkg-polling-verifier.spec.ts) dan [alerts.service.spec.ts](./src/alerts/alerts.service.spec.ts).
 
 ---
 
-## 2. SHA-256 Deduplication Architecture
+## 2. Arsitektur Deduplikasi SHA-256
 
-### 2.1 Hash Generation Formula
-The unique identifier (`bmkgId`) is calculated deterministically using Node.js `crypto`:
+Identitas unik `bmkgId` dihitung secara deterministik menggunakan modul `crypto` Node.js:
 
 $$\text{bmkgId} = \text{SHA256}(\text{DateTimeISO} + \text{"\_"} + \text{Coordinates})$$
 
 ```typescript
-private generateUniqueBmkgId(dateTimeISO: string, coordinates: string): string {
+private generateUniqueBmkgId(
+  dateTimeISO: string,
+  coordinates: string,
+): string {
   const rawString = `${dateTimeISO}_${coordinates}`;
   return crypto.createHash('sha256').update(rawString).digest('hex');
 }
 ```
 
-* **Example Input**:
-  * `DateTime`: `"2026-07-26T06:00:00+07:00"`
-  * `Coordinates`: `"-6.20,106.81"`
-  * `Raw String`: `"2026-07-26T06:00:00+07:00_-6.20,106.81"`
-* **SHA-256 Output**: `64-character hexadecimal string` (e.g., `4a7f21b9c8d3e...`)
-
-### 2.2 Deduplication Workflow
-1. BMKG API is polled every 30 seconds.
-2. `bmkgId` hash is generated.
-3. System checks database: `await this.alertRepository.findOne({ where: { bmkgId } })`.
-4. If found: Log message `Earthquake alert already processed (bmkgId: ...). Skipping.` and abort downstream broadcast.
-5. If not found: Create record, save to PostgreSQL, and proceed with OpenQuake/FCM broadcast logic if threshold (Magnitude $\ge 5.0$, Depth $< 100$ km) is met.
-6. Database safety net: `@Column({ name: 'bmkg_id', unique: true, nullable: true })` on `EarthquakeAlert` entity.
+### Alur Deduplikasi
+1. Backend memanggil `pollBmkg()` setiap 30 detik.
+2. Hash `bmkgId` dihitung dari `DateTime` dan `Coordinates` payload BMKG.
+3. Backend memeriksa apakah `bmkgId` sudah tersimpan di tabel `earthquake_alerts`.
+4. Jika sudah ada, proses dilewati tanpa menyimpan record baru maupun mengirim FCM.
+5. Jika belum ada, record baru disimpan dan diproses untuk penyaringan ambang batas serta pengiriman FCM.
+6. Kolom `bmkg_id` pada entity `EarthquakeAlert` memiliki constraint `unique: true` sebagai pengaman di level database.
 
 ---
 
-## 3. 1-Hour Polling Test Results (120 Cycles)
+## 3. Hasil Simulasi 120 Siklus dan Suite Jest
 
-| Parameter | Value |
-| :--- | :--- |
-| **Total Test Duration** | 60 minutes (1 Hour) |
-| **Polling Interval** | 30 seconds |
-| **Total Polling Cycles Executed** | 120 cycles |
-| **Total BMKG API Requests** | 120 requests |
-| **Unique Earthquake Alerts Ingested** | 1 record |
-| **Duplicate Alerts Rejected & Skipped** | 119 requests |
-| **Duplicate Insertion Count** | **0 (Zero)** |
-| **Deduplication Efficiency** | **100%** |
-| **Unhandled Exception Rate** | **0%** |
+Pada pengujian unit di [bmkg-polling-verifier.spec.ts](./test/bmkg-polling-verifier.spec.ts) dengan payload BMKG konstan yang diulang 120 kali dalam satu loop pengujian:
+- Hanya `1` record yang tersimpan ke `dbStore`.
+- `119` pemanggilan berikutnya dilewati oleh pengecekan duplikasi.
+- Pada skenario dua gempa berbeda (masing-masing 60 siklus), tepat `2` record tersimpan.
 
-### Verification Cycle Log Excerpt (Simulated 120 Cycles Run)
-
-```text
-[Nest] 12696 - 07/26/2026, 07:16:34 AM LOG [AlertsService] AlertsService has been initialized. Polling starts automatically.
-[Nest] 12696 - 07/26/2026, 07:16:34 AM LOG [AlertsService] Starting polling BMKG EWS API... Cycle 1/120
-[Nest] 12696 - 07/26/2026, 07:16:34 AM WARN [AlertsService] [EWS TRIGGERED] New Earthquake Alert: M 5.8 Mw, Depth 12 km. Epicenter: Selatan Jawa Barat.
-[Nest] 12696 - 07/26/2026, 07:16:34 AM LOG [AlertsService] Earthquake alert saved with SHA-256 bmkgId: 4a7f21b9c8...
-
-[Nest] 12696 - 07/26/2026, 07:17:04 AM LOG [AlertsService] Starting polling BMKG EWS API... Cycle 2/120
-[Nest] 12696 - 07/26/2026, 07:17:04 AM LOG [AlertsService] Earthquake alert already processed (bmkgId: 4a7f21b9). Skipping.
-
-[Nest] 12696 - 07/26/2026, 07:17:34 AM LOG [AlertsService] Starting polling BMKG EWS API... Cycle 3/120
-[Nest] 12696 - 07/26/2026, 07:17:34 AM LOG [AlertsService] Earthquake alert already processed (bmkgId: 4a7f21b9). Skipping.
-...
-[Nest] 12696 - 07/26/2026, 08:16:04 AM LOG [AlertsService] Starting polling BMKG EWS API... Cycle 120/120
-[Nest] 12696 - 07/26/2026, 08:16:04 AM LOG [AlertsService] Earthquake alert already processed (bmkgId: 4a7f21b9). Skipping.
-```
+Pada eksekusi `npm test` terhadap seluruh suite unit test backend saat ini (`app.controller.spec.ts`, `alerts.service.spec.ts`, `shelters.service.spec.ts`, `tsunami.service.spec.ts`, `users.service.spec.ts`), seluruh `5` suite dan `36` test case lulus menggunakan mock repository dan mock `fetch`.
 
 ---
 
-## 4. Test Suite Execution Summary
+## 4. Catatan Operasional
 
-All NestJS Jest test suites passed:
-
-```text
-PASS test/bmkg-polling-verifier.spec.ts (5.334 s)
-  BMKG 1-Hour Polling Deduplication Verification Suite (Task 6.1)
-    ✓ SHA-256 hash generation should be deterministic for DateTime + Coordinates
-    ✓ Verification Run: 1 Hour Polling (120 Cycles at 30-sec interval) with constant BMKG payload
-    ✓ Verification Run: Multi-Earthquake Polling (2 distinct earthquakes over 1 hour polling)
-
-PASS src/alerts/alerts.service.spec.ts (6.331 s)
-  AlertsService
-    ✓ should be defined
-    pollBmkg
-      ✓ should skip if earthquake alert already exists (duplicate check)
-      ✓ should process, save, and trigger EWS broadcast if alert passes threshold
-      ✓ should save but NOT broadcast if below threshold (Magnitude < 5.0)
-      ✓ should handle invalid or missing data from BMKG API gracefully
-      ✓ should handle network error during fetch without throwing unhandled exception
-      ✓ should handle HTTP error status from BMKG API gracefully
-
-Test Suites: 4 passed, 4 total
-Tests:       16 passed, 16 total
-Snapshots:   0 total
-Time:        8.136 s
-Ran all test suites.
-```
-
----
-
-## 5. Important Recommendations Beyond Basic DoD
-
-To ensure maximum reliability in production and staging environments, the following testing and architectural strategies are recommended:
-
-### 1. Database-Level Unique Constraint Reinforcement
-* **Why**: Memory check (`findOne`) can suffer from race conditions if two worker threads poll concurrently.
-* **Status**: Applied. `@Column({ name: 'bmkg_id', unique: true, nullable: true })` in `EarthquakeAlert` guarantees DB-level duplicate rejection even under concurrent writes.
-
-### 2. Distributed Locking (Redis / Redlock)
-* **Why**: In horizontal multi-replica deployments (Kubernetes / ECS with multiple backend pods), every backend instance runs `@Interval(30000)`, causing redundant BMKG requests and lock contention.
-* **Recommendation**: Wrap `handleCron()` with a distributed lock (e.g. `ioredlock`) so only **one node** executes the polling cycle every 30 seconds.
-
-### 3. Graceful Schema Shift & Malformed Response Guarding
-* **Why**: BMKG API format occasionally returns empty JSON (`{}`) or modified field names during system maintenance.
-* **Status**: Covered in unit test `should handle invalid or missing data from BMKG API gracefully`.
-
-### 4. Alert Broadcast Rate Limiting & Push Notification Guard
-* **Why**: Avoid spamming push notifications to mobile devices if BMKG publishes frequent updates for a single seismic event.
-* **Status**: Deduplication on SHA-256 prevents duplicate push notifications.
-
----
-
-## 6. Conclusion & Definition of Done Status
-
-* [x] **BMKG Polling Verification**: Verified 30-second interval polling.
-* [x] **SHA-256 Deduplication Verification**: Proven mathematically and via 120-cycle execution.
-* [x] **1-Hour Test Verification**: Executed 120 polling cycles with 0 duplicate alert entries.
-* [x] **Log Output Recording**: Verified log outputs for skips and alerts.
-* [x] **Unit & Integration Test Suite**: 16/16 tests passing cleanly.
-
-**Status**: **COMPLETED (READY FOR STAGING/PROD RELEASE)**
+1. **Unique Constraint Database:** Kolom `bmkg_id` unik di PostgreSQL mencegah duplikasi jika dua proses menulis bersamaan.
+2. **Distributed Locking (Rekomendasi Multi-Replika):** Jika backend dijalankan dengan lebih dari satu replika kontainer, setiap instance akan menjalankan `@Interval(30000)`. Gunakan distributed lock (misalnya Redis lock) apabila men-deploy secara horizontal.
+3. **Catatan Endpoint BMKG:** Unit test saat ini mem-mock struktur respons `Infogempa.gempa` sebagai objek tunggal. Pastikan payload aktual dari endpoint BMKG yang dipanggil di `AlertsService` (`gempaterkini.json` vs `autogempa.json`) sesuai sebelum mengandalkan polling produksi.

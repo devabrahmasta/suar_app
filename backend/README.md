@@ -6,101 +6,91 @@ pinned: false
 
 # SUAR EWS Backend (NestJS Cloud Server)
 
-> **Cloud Backend & Spatial Processing Engine for Early Warning System (EWS) SUAR - Built with NestJS, PostGIS, Firebase Admin, and OpenQuake Integration.**
+**Cloud backend NestJS untuk pemrosesan sinyal kebencanaan, polling BMKG, kueri spasial PostGIS, integrasi OpenQuake, dan pengiriman push notification FCM.**
 
 ---
 
-## Overview
+## Ringkasan
 
-Backend SUAR berfungsi sebagai pusat pemrosesan sinyal kebencanaan, pemantauan latar belakang (background polling BMKG), manajemen perangkat pengguna, kueri spasial geospasial berbasis PostGIS, dan pengiriman notifikasi darurat (Emergency Push Notification FCM).
-
-Backend ini terintegrasi langsung dengan Python OpenQuake Hazard Microservice untuk menghitung estimasi percepatan tanah puncak (PGA) dan skala intensitas guncangan (MMI) secara akurat menggunakan model fisik GMPE (Ground Motion Prediction Equations).
+Backend SUAR memantau API BMKG secara berkala, menyaring gempa yang berdampak ke wilayah Jawa dan Bali, menghitung estimasi intensitas guncangan (MMI) melalui OpenQuake Hazard Microservice, serta mengirimkan notifikasi darurat melalui Firebase Cloud Messaging (FCM). Layanan ini juga menyediakan endpoint zona merah tsunami dan data posko evakuasi.
 
 ---
 
-## Standar Threshold Statis EWS (BMKG InaTEWS & Seismic Hazard Standard)
+## Konstanta Ambang EWS
 
-Berikut adalah konstanta ambang statis resmi EWS yang dikonfigurasi di `AlertsService`:
+Konstanta ambang statis yang dikonfigurasi pada `AlertsService` (`src/alerts/alerts.service.ts`):
 
 ```typescript
-public static readonly MIN_MAGNITUDE_EWS = 5.0;     // Magnitudo (Mw) minimum untuk memicu kalkulasi bahaya spasial
-public static readonly MAX_DEPTH_EWS = 300.0;         // Kedalaman hipotetis maksimum (km) untuk bahaya guncangan
-public static readonly TSUNAMI_MIN_MAGNITUDE = 6.5;   // Magnitudo (Mw) minimum untuk bahaya potensi tsunami
-public static readonly TSUNAMI_MAX_DEPTH = 100.0;      // Kedalaman maksimum (km) untuk deformasi dasar laut & tsunami
+public static readonly MIN_MAGNITUDE_EWS = 5.0;
+public static readonly MAX_DEPTH_EWS = 300.0;
+public static readonly TSUNAMI_MIN_MAGNITUDE = 6.5;
+public static readonly TSUNAMI_MAX_DEPTH = 100.0;
 ```
 
 ---
 
 ## Fitur Utama Backend
 
-- **BMKG Real-Time Polling & De-duplikasi:**
-  - Melakukan polling otomatis ke API EWS BMKG setiap 30 detik (`@Interval(30000)`).
-  - Melakukan de-duplikasi alert menggunakan kalkulasi hash SHA-256 (`DateTime` + `Coordinates`).
-- **Integrasi OpenQuake Hazard Engine:**
-  - Mengambil data kedalaman subduksi Slab2 dan ketidakpastian (`slab2_depth_raster` / `slab2_unc_raster`).
-  - Melakukan penyaringan awal (*coarse filter*) pengguna dalam radius jangkauan dampak via PostGIS `ST_DWithin`.
-  - Mengirim parameter gempa & koordinat pengguna ke OpenQuake Microservice via REST API (`/calculate-hazard`) yang dilindungi `X-API-Key`.
-  - Memicu notifikasi FCM darurat hanya untuk perangkat dengan hasil kalkulasi $\text{MMI} \ge \text{V}$.
-- **Notifikasi Terfilter Jarak Zona Merah Tsunami:**
-  - Menghitung radius jangkauan tsunami (`tsunamiReachRadius`).
-  - Memastikan hanya perangkat pengguna di zona merah yang berada dalam radius jangkauan tsunami dari episenter yang menerima notifikasi `TSUNAMI_EVACUATION_ALERT` (perintah `EVAKUASI TSUNAMI`).
-- **Pendaftaran Perangkat & Lookup $V_{s30}$ Spasial:**
-  - Menyimpan token FCM, jenis rumah, koordinat rumah, dan lokasi aktif terakhir (`lastLocation`).
-  - Mengambil data $V_{s30}$ (kecepatan gelombang geser 30 meter teratas) secara otomatis melalui kueri raster PostGIS `ST_Value` dari tabel `vs30_soil_raster` (fallback ke default `270.0` m/s).
-- **Streaming GeoJSON & HTTP ETag Caching:**
-  - Menyajikan aset GeoJSON zona merah tsunami Jawa-Bali (`/tsunami/geojson/jawa-bali`) terkompresi `.gz` dengan HTTP `ETag` (SHA-256) dan response header `304 Not Modified` untuk menghemat kuota internet pengguna.
-- **Dokumentasi API Interaktif Swagger UI:**
-  - Dokumentasi API lengkap yang tergenerasi secara otomatis di `/api/docs`.
+- **Polling BMKG dan Deduplikasi:** Mengambil data dari API BMKG setiap 30 detik (`@Interval(30000)`) dan mencegah duplikasi alert menggunakan hash SHA-256 (`DateTime` + `Coordinates`).
+- **Integrasi OpenQuake Hazard Engine:** Mengambil data kedalaman dan ketidakpastian subduksi dari `slab2_depth_raster` dan `slab2_unc_raster`, menyaring perangkat kandidat dengan `ST_DWithin`, mengirim permintaan `POST /calculate-hazard` (dengan header `X-API-Key`), lalu mengirim FCM untuk perangkat dengan $\text{MMI} \ge 5.0$. Jika microservice gagal merespons, backend memakai perhitungan radius dinamis.
+- **Notifikasi Zona Merah Tsunami:** Menghitung radius jangkauan tsunami (`getTsunamiReachRadius`, `250` km hingga `1.200` km) dan mengirim `TSUNAMI_EVACUATION_ALERT` ke perangkat dengan `isRedZone = true` di dalam radius tersebut.
+- **Pendaftaran Perangkat dan Lookup $V_{s30}$:** Menyimpan token FCM, lokasi rumah, lokasi aktif terakhir, serta mengambil nilai $V_{s30}$ dari `vs30_soil_raster` (fallback `270.0` m/s).
+- **GeoJSON dan Tile Server Tsunami:** Menyajikan aset GeoJSON Jawa-Bali (`/tsunami/geojson/jawa-bali`) dengan header `ETag` (`304 Not Modified`), pengecekan Point-in-Polygon (`/tsunami/check`, `/tsunami/verify-location`), serta tile SVG dan MVT PBF (`/tsunami/tile/:z/:x/:y.svg`, `/tsunami/tile/:z/:x/:y.pbf`).
+- **Manajemen Posko Evakuasi:** Mengelola data posko TPS/TPA (`/shelters`) dengan data awal BPBD Bantul (`titik_evakuasi_bantul_fixed.json`).
+- **Dokumentasi Swagger UI:** Tersedia pada `/api/docs`.
 
 ---
 
-## Spesifikasi Kueri Spasial PostGIS
+## Kueri Spasial PostGIS
 
-Sistem menggunakan kueri spasial PostGIS `ST_Value` berbasis data raster GeoTIFF yang telah diunggah ke database PostgreSQL (Supabase / Local Docker PostGIS):
-
-### 1. Kueri Lookup Amplifikasi $V_{s30}$ (`users.service.ts`)
-Mengambil nilai kecepatan gelombang geser 30m teratas ($V_{s30}$) berdasarkan lokasi perangkat:
+### 1. Lookup Amplifikasi $V_{s30}$ (`users.service.ts`)
 ```sql
 SELECT ST_Value(rast, ST_SetSRID(ST_Point($1, $2), 4326)) AS vs30
 FROM vs30_soil_raster
 WHERE ST_Intersects(rast, ST_SetSRID(ST_Point($1, $2), 4326))
 LIMIT 1;
 ```
-- **Parameter:** `$1 = longitude`, `$2 = latitude` (Urutan standar PostGIS).
-- **Fallback:** Mengembalikan `270.0` m/s (SNI 1726:2019 kelas tanah SD) jika koordinat di luar cakupan raster.
+Parameter `$1` adalah `longitude` dan `$2` adalah `latitude`. Jika koordinat di luar cakupan raster atau kueri gagal, layanan mengembalikan nilai bawaan `270.0` m/s.
 
-### 2. Kueri Realtime & Tile Server Zona Merah Tsunami Jawa & Bali (`tsunami.service.ts`)
-Mengecek apakah koordinat pengguna berada di dalam poligon bahaya tsunami (Jawa & Bali) secara realtime:
+### 2. Pengecekan Zona Merah Tsunami (`tsunami.service.ts`)
 ```sql
 SELECT EXISTS (
   SELECT 1 FROM tsunami_hazard_polygons
   WHERE ST_Contains(geom, ST_SetSRID(ST_Point($1, $2), 4326))
 ) AS is_red_zone;
 ```
-- **Performa:** Kueri spasial diproses dalam hitungan < 2 ms menggunakan spatial index `GIST`.
-- **Tile Server Overlay (`/tsunami/tile/:z/:x/:y.svg` & `.pbf`):** Meng-generate ubin peta vektor SVG/MVT transparan untuk visualisasi overlay pada Map Engine.
 
 ---
 
 ## Teknologi yang Digunakan
 
-- **Framework:** NestJS 11.x (Node.js 18+)
-- **ORM & Data:** TypeORM & PostgreSQL + PostGIS Extension
-- **Database Backend:** Supabase PostgreSQL / Local Docker PostGIS
-- **Push Notification:** Firebase Admin SDK (FCM)
-- **API Documentation:** `@nestjs/swagger` & Swagger UI
-- **Containerization:** Docker & Docker Compose
+- **Framework:** NestJS 11 (`@nestjs/common ^11.0.1`)
+- **ORM dan Database:** TypeORM (`^1.0.0`) dan PostgreSQL + PostGIS
+- **Push Notification:** Firebase Admin SDK (`firebase-admin`)
+- **Dokumentasi API:** `@nestjs/swagger`
+- **Containerization:** Docker dan Docker Compose
 
 ---
 
-## Spesifikasi Endpoint Utama
+## Ringkasan Endpoint Utama
 
 | Method | Endpoint | Deskripsi |
 |---|---|---|
-| `GET` | `/health` | Server health check & status diagnostik |
-| `POST` | `/devices/register` | Mendaftarkan/memperbarui token FCM & lokasi rumah perangkat |
-| `POST` | `/devices/location` | Memperbarui lokasi GPS aktif perangkat, flag `isRedZone`, & menghitung $V_{s30}$ |
-| `POST` | `/alerts/calculate-impact` | Menghitung jarak pengguna dari episenter, intensitas MMI, & status potensi tsunami |
-| `GET` | `/shelters?type=ALL` | Mengambil seluruh titik evakuasi resmi (TPS + TPA) |
-| `GET` | `/tsunami/geojson/jawa-bali` | Stream aset GeoJSON terkompresi `.gz` dengan HTTP ETag caching |
-| `POST` | `/tsunami/verify-location` | Verifikasi kueri spasial PostGIS Point-in-Polygon zona merah tsunami |
+| `GET` | `/health` (atau `/system/health`) | Laporan kesehatan server, database, memori, dan microservice |
+| `GET` | `/system/ping-microservice` | Ping langsung ke endpoint `/health` OpenQuake Microservice |
+| `POST` | `/devices/register` (alias `/users/register-device`) | Mendaftarkan atau memperbarui token FCM dan lokasi rumah |
+| `POST` | `/devices/location` (alias `/users/update-location`) | Memperbarui lokasi aktif, status `isRedZone`, dan $V_{s30}$ |
+| `GET` | `/alerts/latest` | Mengambil data gempa terakhir dari database |
+| `POST` | `/alerts/trigger-poll` | Memicu polling BMKG secara manual |
+| `POST` | `/alerts/simulate` | Menyimulasikan gempa kustom untuk pengujian EWS |
+| `POST` | `/alerts/calculate-impact` | Menghitung jarak, estimasi MMI, dan status tsunami untuk titik tertentu |
+| `GET` | `/shelters` | Mengambil daftar posko evakuasi (opsional `?type=TPS|TPA|ALL`) |
+| `GET` | `/shelters/nearby` | Mencari posko aktif terdekat dalam radius tertentu |
+| `POST` | `/shelters` | Mendaftarkan posko evakuasi baru |
+| `POST` | `/shelters/seed` | Mengisi data awal posko BPBD Bantul |
+| `PATCH` | `/shelters/:id/evacuees` | Memperbarui jumlah pengungsi di posko |
+| `GET` | `/tsunami/geojson/jawa-bali` | Mengambil GeoJSON zona merah tsunami Jawa-Bali dengan `ETag` |
+| `POST` | `/tsunami/verify-location` | Mengecek apakah koordinat berada di zona merah tsunami |
+| `GET` | `/tsunami/check` | Versi GET pengecekan zona merah tsunami |
+| `GET` | `/tsunami/tile/:z/:x/:y.svg` | Menghasilkan tile overlay SVG zona merah tsunami |
+| `GET` | `/tsunami/tile/:z/:x/:y.pbf` | Menghasilkan Mapbox Vector Tile (MVT) zona merah tsunami |
