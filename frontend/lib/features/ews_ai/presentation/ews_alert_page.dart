@@ -7,10 +7,7 @@ import '../../../core/utils/alert_text_utils.dart';
 import '../../map_evacuation/presentation/map_provider.dart';
 import 'ews_provider.dart';
 
-/// Halaman penuh untuk menampilkan peringatan EWS aktif.
-///
-/// Merespon data secara dinamis dari [ewsProvider] (GempaModel, TriageResult, & distanceKm)
-/// dengan desain UI EWS Alert modern sesuai spesifikasi visual aplikasi Suar.
+/// Full-screen active EWS alert page reading state from [ewsProvider].
 class EwsAlertPage extends ConsumerWidget {
   const EwsAlertPage({super.key});
 
@@ -19,7 +16,6 @@ class EwsAlertPage extends ConsumerWidget {
     final ewsAsync = ref.watch(ewsProvider);
     final alertData = ewsAsync.value;
 
-    // Tidak ada alert aktif -> redirect ke Home
     if (alertData == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted) {
@@ -40,7 +36,6 @@ class EwsAlertPage extends ConsumerWidget {
     final gempa = alertData.gempa;
     final isEvakuasi = result.statusTindakan == 'EVAKUASI';
 
-    // Penentuan Judul & Subjudul Peringatan secara dinamis
     final String alertTitle = resolveAlertHeadline(
       gempa.potensi,
       fallback: isEvakuasi ? 'POTENSI TSUNAMI' : 'PERINGATAN GEMPA BUMI',
@@ -49,7 +44,6 @@ class EwsAlertPage extends ConsumerWidget {
     final String alertSubtitle =
         'STATUS: ${result.statusTindakan} · ${isEvakuasi ? "ZONA MERAH TSUNAMI" : "ZONA WASPADA"}';
 
-    // Penentuan Waktu Gempa Terjadi
     final String timeText = () {
       if (gempa.tanggal.isNotEmpty && gempa.jam.isNotEmpty) {
         return '${gempa.tanggal}, ${gempa.jam}';
@@ -63,7 +57,6 @@ class EwsAlertPage extends ConsumerWidget {
       return '';
     }();
 
-    // Menggabungkan seluruh instruksi tindakan segera dan persiapan
     final List<String> allInstructions = [
       ...result.tindakanSegera,
       ...result.persiapan,
@@ -122,7 +115,6 @@ class EwsAlertPage extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // 1. Red Alert Banner Header (Kartu Peringatan Utama)
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(20.0),
@@ -189,7 +181,6 @@ class EwsAlertPage extends ConsumerWidget {
 
                     const SizedBox(height: 20),
 
-                    // 2. BMKG Earthquake Details Card (Pusat Gempa)
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(20.0),
@@ -282,7 +273,6 @@ class EwsAlertPage extends ConsumerWidget {
 
                     const SizedBox(height: 24),
 
-                    // 3. Section Title "Lakukan sekarang"
                     const Text(
                       'Lakukan sekarang',
                       style: TextStyle(
@@ -294,7 +284,6 @@ class EwsAlertPage extends ConsumerWidget {
 
                     const SizedBox(height: 12),
 
-                    // 4. Instructions Action Card
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(20.0),
@@ -364,7 +353,6 @@ class EwsAlertPage extends ConsumerWidget {
 
                     const SizedBox(height: 16),
 
-                    // 5. Dynamic Context Chips
                     Wrap(
                       spacing: 10,
                       runSpacing: 8,
@@ -435,9 +423,6 @@ class EwsAlertPage extends ConsumerWidget {
                       ],
                     ),
 
-                    // Tombol "Lihat panduan lengkap" sengaja dihapus: halaman ini
-                    // sudah jadi panduan lengkapnya, dan tombol back di AppBar
-                    // sudah menuju ke tempat yang sama (context.go('/')).
                     if (!hasInternet) ...[
                       const SizedBox(height: 14),
                       Row(
@@ -470,9 +455,7 @@ class EwsAlertPage extends ConsumerWidget {
               ),
             ),
 
-            // Panel bawah yang stay (nggak ikut scroll): status kesiapan
-            // peta + tombol "BUKA PETA EVAKUASI" selalu kelihatan tanpa
-            // perlu scroll, karena ini aksi utama saat alert aktif.
+            // Pinned action bar keeps map readiness and CTA visible without scrolling.
             _buildMapActionBar(
               context,
               isCacheReady: isCacheReady,

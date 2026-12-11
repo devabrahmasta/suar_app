@@ -20,9 +20,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   final MapController _mapController = MapController();
   bool _isMapReady = false;
 
-  /// Mem-parsing string koordinat "lat,lng" milik gempa aktif menjadi
-  /// [LatLng]. Mengembalikan null jika format tidak valid atau hasilnya
-  /// (0.0, 0.0) — supaya marker tidak pernah muncul di titik kosong.
+  /// Parses `"lat,lng"` into [LatLng], returning null for invalid formats or (0, 0).
   LatLng? _parseGempaPoint(String coordinates) {
     final coords = coordinates.split(',');
     if (coords.length < 2) return null;
@@ -35,9 +33,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     return LatLng(lat, lng);
   }
 
-  /// Warna marker mengikuti ambang magnitude yang sama dengan yang dipakai
-  /// untuk "TITIK GEMPA LIVE" di risk_map_screen.dart, supaya style-nya
-  /// konsisten di kedua peta.
+  /// Matches the magnitude color thresholds used in risk_map_screen.dart.
   Color _gempaColorForMagnitude(String magnitudeStr) {
     final magnitude = double.tryParse(magnitudeStr) ?? 0.0;
     if (magnitude >= 5.0) return AppColors.danger;
@@ -114,7 +110,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             },
           ),
           children: [
-            // base map layer
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.suar.app',
@@ -137,7 +132,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 ],
               ),
 
-            // user position layer
             MarkerLayer(
               markers: [
                 Marker(
@@ -161,10 +155,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ],
             ),
 
-            // titik episentrum gempa yang sedang memicu alert aktif
-            // (hanya 1 titik statis, style sama seperti "TITIK GEMPA
-            // LIVE" di risk_map_screen.dart — tidak ada toggle/opsi
-            // tambahan)
             if (activeGempaPoint != null)
               MarkerLayer(
                 markers: [

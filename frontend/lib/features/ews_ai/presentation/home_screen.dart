@@ -42,9 +42,7 @@ class HomeScreen extends ConsumerWidget {
       isMapAvailable = false;
     }
 
-    // Saat mode EVAKUASI aktif, card "Peta Evakuasi" di bawah disembunyikan
-    // (kartu alert merah sudah punya tombol "BUKA PETA EVAKUASI" sendiri),
-    // biar nggak ada dua jalan ke peta yang bikin bingung.
+    // Hide the map card during EVAKUASI so only the red alert card's CTA navigates to the map.
     final isEvakuasiActive =
         ewsState.value?.triageResult.statusTindakan == 'EVAKUASI';
 
@@ -624,9 +622,7 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  /// BMKG ngirim jam dengan detik + suffix "WIB" (mis. "17:31:37 WIB").
-  /// Zona waktunya udah jelas dari lokasi, jadi cukup tampilkan HH:mm biar
-  /// list-nya nggak sesak.
+  /// Strips seconds and timezone suffix from BMKG time strings to fit list rows.
   String _formatJam(String jam) {
     final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(jam);
     if (match == null) return jam;

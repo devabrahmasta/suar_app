@@ -144,14 +144,12 @@ class _HomeLocationPickerScreenState extends State<HomeLocationPickerScreen> {
               ),
             ],
           ),
-          // Fixed Center Pin
           const Center(
             child: Padding(
               padding: EdgeInsets.only(bottom: 40.0),
               child: Icon(Iconsax.location, size: 40, color: AppColors.primary),
             ),
           ),
-          // Bottom Card
           Positioned(
             bottom: 0,
             left: 0,

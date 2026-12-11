@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../theme/app_colors.dart';
 import '../../features/map_evacuation/presentation/map_provider.dart';
 
-/// Chip penanda status koneksi (Online/Offline) yang melayang di bagian atas layar.
+/// Floating online/offline status pill at the top of the screen.
 class NetworkStatusChip extends ConsumerStatefulWidget {
   const NetworkStatusChip({super.key});
 
@@ -24,8 +24,7 @@ class _NetworkStatusChipState extends ConsumerState<NetworkStatusChip>
       vsync: this,
       duration: const Duration(milliseconds: 2600),
     )..repeat(reverse: true);
-    // Nafas chip: turun ke hampir transparan (bukan 0 penuh) supaya konten
-    // di belakangnya tetap kelihatan tanpa chip-nya benar-benar hilang.
+    // Keep minimum opacity above zero so underlying content remains legible
     _breathAnimation = Tween<double>(begin: 0.18, end: 1.0).animate(
       CurvedAnimation(parent: _breathController, curve: Curves.easeInOut),
     );

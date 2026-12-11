@@ -27,7 +27,6 @@ class ProfileScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // User Profile Header
               Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
@@ -91,7 +90,6 @@ class ProfileScreen extends ConsumerWidget {
 
               const SizedBox(height: 32),
 
-              // Data & Developer
               Text(
                 'DATA & DEVELOPER',
                 style: theme.textTheme.labelSmall?.copyWith(
@@ -129,7 +127,6 @@ class ProfileScreen extends ConsumerWidget {
 
               const SizedBox(height: 24),
 
-              // Support
               Text(
                 'BANTUAN',
                 style: theme.textTheme.labelSmall?.copyWith(

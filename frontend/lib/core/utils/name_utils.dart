@@ -1,5 +1,4 @@
-/// Mengambil inisial dari nama lengkap (maks. 2 huruf), dipakai untuk
-/// avatar bulat di header beranda & halaman profil.
+/// Extracts up to 2 initials from a full name for profile avatars.
 String getInitials(String name) {
   if (name.isEmpty) return '?';
   final parts = name.trim().split(RegExp(r'\s+'));

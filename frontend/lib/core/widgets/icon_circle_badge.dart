@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
-/// Badge bulat kecil untuk menampilkan nilai singkat (mis. magnitudo gempa)
-/// dengan warna latar yang menandakan tingkat urgensi/status.
+/// Circular badge displaying a short status value such as earthquake magnitude.
 class IconCircleBadge extends StatelessWidget {
   final String label;
   final Color color;

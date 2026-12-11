@@ -121,7 +121,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     return result ?? false;
   }
 
-  // Slide 2: Location Permission
   Future<void> _handleLocationSlide() async {
     setState(() => _isLoading = true);
     try {
@@ -143,7 +142,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         );
         if (!mounted) return;
         if (retry) {
-          return _handleLocationSlide();
+          await _handleLocationSlide();
+          return;
         } else {
           _showDangerSnackBar('Izin lokasi wajib diberikan untuk evakuasi.');
           return;
@@ -183,7 +183,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
-  // Slide 3: Battery Optimization
   Future<void> _handleBatterySlide() async {
     setState(() => _isLoading = true);
     try {
@@ -201,7 +200,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         );
         if (!mounted) return;
         if (retry) {
-          return _handleBatterySlide();
+          await _handleBatterySlide();
+          return;
         } else {
           _showWarningSnackBar('Fitur background mungkin tidak optimal.');
           _nextPage();
@@ -242,7 +242,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
-  // Slide 4: Submit Identity
   Future<void> _handleSubmit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
@@ -277,7 +276,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              // Back Button
               Align(
                 alignment: Alignment.centerLeft,
                 child: Padding(
@@ -307,14 +305,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
               ),
 
-              // Slides
               Expanded(
                 child: PageView(
                   controller: _pageController,
                   physics: const NeverScrollableScrollPhysics(),
                   onPageChanged: (i) => setState(() => _currentIndex = i),
                   children: [
-                    // Slide 1 — Sistem Peringatan
                     OnboardingSlide(
                       image: 'assets/images/slide_1.png',
                       title: 'Sistem Peringatan',
@@ -325,7 +321,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       onButtonPressed: _nextPage,
                     ),
 
-                    // Slide 2 — Akses Peta Evakuasi
                     OnboardingSlide(
                       image: 'assets/images/slide_2.png',
                       title: 'Akses Peta Evakuasi',
@@ -336,7 +331,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       onButtonPressed: _handleLocationSlide,
                     ),
 
-                    // Slide 3 — Optimasi Baterai
                     OnboardingSlide(
                       image: 'assets/images/slide_3.png',
                       title: 'Optimasi Baterai',
@@ -347,7 +341,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       onButtonPressed: _handleBatterySlide,
                     ),
 
-                    // Slide 5 — Identitas Radar (Form)
                     _IdentityFormSlide(
                       formKey: _formKey,
                       namaController: _namaController,
@@ -414,7 +407,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
               ),
 
-              // Dot indicators
               Padding(
                 padding: const EdgeInsets.only(top: 16, bottom: 24),
                 child: Row(
@@ -507,7 +499,6 @@ class _IdentityFormSlide extends StatelessWidget {
                           ),
                           const SizedBox(height: 24),
 
-                          // Warning box
                           Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
@@ -538,7 +529,6 @@ class _IdentityFormSlide extends StatelessWidget {
 
                           const SizedBox(height: 32),
 
-                          // NAMA LENGKAP
                           Text(
                             'Nama Lengkap',
                             style: theme.textTheme.bodyMedium?.copyWith(
@@ -750,7 +740,6 @@ class _IdentityFormSlide extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
 
-                    // Submit button
                     SizedBox(
                       width: double.infinity,
                       height: 54,

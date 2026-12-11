@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -25,7 +26,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/',
-    debugLogDiagnostics: true,
+    debugLogDiagnostics: kDebugMode,
 
     redirect: (context, state) {
       final isGoingToOnboarding = state.uri.path == '/onboarding';
@@ -95,7 +96,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           return ShellScreen(navigationShell: navigationShell);
         },
         branches: [
-          // Home
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -106,7 +106,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
 
-          // Risk Map
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -116,7 +115,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
-          // Profile
           StatefulShellBranch(
             routes: [
               GoRoute(

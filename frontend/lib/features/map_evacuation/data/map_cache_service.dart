@@ -17,39 +17,17 @@ class MapCacheService {
     LatLng center, {
     double radiusInMeters = 3000,
   }) async {
-    try {
-      await _initStore();
-      final store = FMTCStore(_storeName);
-
-      const distance = Distance();
-
-      final sw = distance.offset(center, radiusInMeters, 225);
-      final ne = distance.offset(center, radiusInMeters, 45);
-
-      final region = RectangleRegion(LatLngBounds(sw, ne));
-      final downloadableRegion = region.toDownloadable(
-        minZoom: 14,
-        maxZoom: 17,
-        options: TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'com.suar.app',
-        ),
-      );
-
-      final downloadStream = store.download.startForeground(
-        region: downloadableRegion,
-        parallelThreads: 4,
-        skipExistingTiles: true,
-        skipSeaTiles: true,
-      );
-
-      await downloadStream.downloadProgress.last;
-    } catch (e) {
-      throw Exception('Gagal mengunduh peta: $e');
-    }
+    const distance = Distance();
+    final sw = distance.offset(center, radiusInMeters, 225);
+    final ne = distance.offset(center, radiusInMeters, 45);
+    await _downloadRegion(LatLngBounds(sw, ne), 'Gagal mengunduh peta');
   }
 
   Future<void> downloadMapBoundingBox(LatLngBounds bounds) async {
+    await _downloadRegion(bounds, 'Gagal mengunduh peta rute');
+  }
+
+  Future<void> _downloadRegion(LatLngBounds bounds, String errorPrefix) async {
     try {
       await _initStore();
       final store = FMTCStore(_storeName);
@@ -73,7 +51,7 @@ class MapCacheService {
 
       await downloadStream.downloadProgress.last;
     } catch (e) {
-      throw Exception('Gagal mengunduh peta rute: $e');
+      throw Exception('$errorPrefix: $e');
     }
   }
 
