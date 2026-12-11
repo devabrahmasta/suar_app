@@ -1,403 +1,97 @@
-# Product Requirements Document
-## SUAR — Sistem Ubiquitous Adaptif Respons
+# Product Requirements Document: SUAR (Sistem Ubiquitous Adaptif Respons)
 
 **Versi:** 1.0.0  
-**Tanggal:** Maret 2026  
-**Tim:** Dev A · Dev B  
-**Status:** Draft  
-**Platform:** Android (Flutter)  
-**Konteks:** IDCamp Dicoding Challenge 2026 — *Small Apps for Big Preparedness*
+**Status:** Final (Selaras Implementasi)  
+**Platform:** Android (Flutter), Cloud Backend (NestJS + PostGIS), Microservice (FastAPI + OpenQuake)  
+**Konteks:** IDCamp Dicoding Challenge 2026 (Tema: *Small Apps for Big Preparedness*)  
+**Tim:** Waladi Lintang Novianto, Pande Made Deva Brahmasta, Grace Rianty Butar Butar
 
 ---
 
-## 1. Overview
+## 1. Ringkasan Eksekutif
 
-### 1.1 Problem Statement
+### 1.1 Latar Belakang Masalah
 
-Indonesia menduduki peringkat kedua negara paling rawan bencana di dunia dengan skor kerentanan 43,5%. Saat bencana terjadi, dua hal paling kritis yang dialami korban adalah:
+Indonesia berada di kawasan tektonik aktif dengan risiko gempa bumi dan tsunami yang tinggi. Ketika gempa besar terjadi, dua kendala utama yang dihadapi masyarakat adalah:
 
-1. **Komunikasi putus** — sinyal seluler dan internet mati, tidak bisa menghubungi siapapun
-2. **Disorientasi** — tidak tahu harus kemana, tidak ada panduan evakuasi yang bisa diakses tanpa internet
+1. **Keterlambatan informasi yang relevan dengan lokasi:** Siaran peringatan gempa umum tidak selalu menjelaskan apakah guncangan di titik pengguna cukup berbahaya atau apakah pengguna berada di zona bahaya tsunami.
+2. **Ketergantungan pada koneksi internet:** Aplikasi peta dan layanan komunikasi daring sering terganggu saat jaringan seluler padat atau terputus pascabencana, sehingga warga kesulitan mencari rute evakuasi.
 
-Solusi yang ada saat ini (WhatsApp, Google Maps, aplikasi BMKG) semuanya bergantung penuh pada koneksi internet — menjadikannya tidak berguna justru saat paling dibutuhkan.
+### 1.2 Solusi
 
-### 1.2 Solution
+SUAR adalah aplikasi mitigasi bencana berbasis pendekatan *offline-first* yang menggabungkan pemodelan bahaya seismik di sisi server dengan penyimpanan peta dan panduan keselamatan secara lokal di perangkat Android:
 
-SUAR adalah aplikasi mobile Android yang dirancang khusus untuk tetap berfungsi penuh saat sinyal dan internet mati. SUAR menggabungkan dua teknologi utama:
+- **Sistem Peringatan Dini (EWS) Berbasis Lokasi dan OpenQuake:** Memantau data BMKG secara berkala, menghitung estimasi intensitas guncangan (MMI) per perangkat menggunakan model GMPE OpenQuake serta faktor tanah $V_{s30}$, dan menyaring notifikasi darurat.
+- **Triage AI dan Protokol Mitigasi Lokal:** Menghasilkan rekomendasi tindakan (`EVAKUASI` atau `BERLINDUNG`) melalui Google Gemini dengan cadangan aturan lokal berbasis protokol BMKG, BNPB, dan KemenPUPR saat luring.
+- **Peta Risiko dan Navigasi Evakuasi Luring:** Menyimpan ubin peta (*map tiles*) serta rute jalan kaki ke dataran tinggi aman secara otomatis sebelum koneksi terputus.
 
-- **Offline Mesh Chat** — komunikasi peer-to-peer langsung antar HP menggunakan Bluetooth dan WiFi Direct tanpa infrastruktur apapun
-- **JIT Offline Map + EWS** — peta dan rute evakuasi yang diunduh otomatis saat peringatan dini terpicu, selagi sinyal masih ada
+### 1.3 Target Pengguna
 
-### 1.3 Tagline
-
-> *Tetap Menyala Saat Segalanya Padam*
-
-### 1.4 Target Pengguna
-
-Warga masyarakat Indonesia yang tinggal atau berada di daerah rawan bencana alam — terutama zona tsunami, banjir bandang, dan erupsi gunung berapi.
+Masyarakat di wilayah rawan gempa bumi dan tsunami, dengan cakupan utama data zona merah tsunami dan posko evakuasi saat ini di wilayah Jawa dan Bali (khususnya studi kasus data posko Bantul, Daerah Istimewa Yogyakarta).
 
 ---
 
-## 2. Goals & Success Metrics
+## 2. Tujuan dan Kriteria Keberhasilan
 
-### 2.1 Goals
-
-| # | Goal |
-|---|---|
-| G1 | Pengguna dapat berkomunikasi dengan orang di sekitarnya tanpa internet |
-| G2 | Pengguna dapat menavigasi ke titik kumpul evakuasi saat internet mati |
-| G3 | Pengguna mendapat peringatan dini bencana dan instruksi tindakan yang jelas |
-| G4 | Aplikasi tetap berjalan di background tanpa bisa di-kill oleh OS |
-
-### 2.2 Success Metrics (MVP)
-
-| Metrik | Target |
-|---|---|
-| Waktu discovery peer pertama | < 10 detik |
-| Waktu download JIT map (4G) | < 30 detik |
-| Pesan terkirim via 3 hop | Berhasil dalam demo |
-| App tidak di-kill setelah 30 menit background | ✅ |
-| Navigasi berjalan tanpa internet | ✅ |
-
----
-
-## 3. Fitur
-
-### 3.1 Feature 1 — Offline Mesh Chat
-
-#### Deskripsi
-Pengguna dapat berkomunikasi dengan siapapun yang ada di sekitar mereka menggunakan jaringan peer-to-peer yang dibentuk dari HP-HP yang memiliki SUAR. Tidak memerlukan internet, tower seluler, atau infrastruktur apapun.
-
-#### Sub-fitur
-
-**F1.1 Auto Device Discovery**
-- App secara otomatis melakukan scan HP sekitar yang memiliki SUAR
-- Tidak perlu pairing manual seperti Bluetooth biasa
-- Daftar peer muncul otomatis di UI dengan nama dan hop count
-- Discovery berjalan terus di background selama app aktif
-
-**F1.2 Message Routing (Hop)**
-- Pesan dapat diteruskan otomatis dari HP ke HP (relay)
-- Pengguna tidak perlu mengetahui berapa hop pesan mereka
-- Peer yang menjadi relay tidak mendapat notifikasi
-- TTL (Time To Live) default = 5 hop untuk mencegah loop
-- Path tracking untuk menghindari pesan melewati node yang sama
-
-**F1.3 Public Channel**
-- Satu channel bersama yang bisa dilihat semua orang di mesh
-- Mirip walkie-talkie group — cocok untuk sebar info darurat
-- Pesan tampil dengan nama pengirim + warna avatar unik
-- Tidak ada moderasi — semua pesan tampil secara real-time
-
-**F1.4 Direct Message**
-- Chat private 1-on-1 dengan peer tertentu
-- Cari peer berdasarkan nama lengkap
-- Notifikasi lokal saat ada pesan masuk
-
-**F1.5 Background Service**
-- App tetap berjalan saat ditutup via foreground service
-- Notifikasi permanen di status bar (tidak bisa di-swipe)
-- Android tidak bisa kill app selama foreground service aktif
-- WorkManager sebagai safety net — restart otomatis dalam 15 menit jika ter-kill
-- Battery optimization whitelist diminta saat onboarding
-
-#### User Stories
-
-| ID | Story |
-|---|---|
-| US-01 | Sebagai korban bencana, saya ingin melihat siapa saja yang ada di sekitar saya, agar bisa berkomunikasi tanpa internet |
-| US-02 | Sebagai korban, saya ingin mengirim pesan ke seseorang yang tidak terhubung langsung dengan HP saya, agar pesan tetap bisa sampai via relay |
-| US-03 | Sebagai korban, saya ingin membaca pesan dari semua orang di channel publik, agar bisa mendapat informasi situasi terkini |
-| US-04 | Sebagai korban, saya ingin mencari anggota keluarga berdasarkan nama, agar bisa menghubungi mereka langsung |
-
----
-
-### 3.2 Feature 2 — JIT Offline Map + EWS
-
-#### Deskripsi
-Sistem peringatan dini berbasis BMKG API yang secara otomatis mengunduh peta area sekitar pengguna dan rute evakuasi ke titik kumpul, selagi sinyal masih tersedia — sehingga ketika internet benar-benar mati, navigasi tetap bisa digunakan.
-
-#### Sub-fitur
-
-**F2.1 Early Warning System (EWS)**
-- Polling BMKG API setiap 1 menit selagi internet tersedia
-- Endpoint yang dipantau:
-  - `gempaterkini.json` — gempa terkini real-time
-  - `gempaberpotensi.json` — gempa berpotensi tsunami
-- Trigger alert jika: magnitude ≥ 6.0 ATAU berpotensi tsunami
-- Notifikasi push langsung ke pengguna
-- Full screen alert takeover dengan data lengkap
-
-**F2.2 AI Disaster Advisor (Rule-based)**
-- Menganalisis data bencana + kondisi pengguna (elevasi, jarak dari episentrum)
-- Output: rekomendasi tindakan yang jelas dan spesifik
-- Tidak memerlukan internet — berjalan sepenuhnya offline
-- Referensi protokol BNPB + BMKG per jenis bencana
-
-| Jenis Bencana | Kondisi | Rekomendasi AI |
+| ID | Tujuan | Indikator Verifikasi di Sistem |
 |---|---|---|
-| Tsunami | Elevasi < 10m, jarak pantai < 5km | EVAKUASI SEGERA — tuju dataran tinggi |
-| Banjir bandang | Lokasi di cekungan, curah hujan ekstrem | WASPADA — naik ke lantai atas |
-| Erupsi gunung | Dalam radius bahaya PVMBG | EVAKUASI — jauhi arah angin |
-| Gempa tektonik | Saat guncangan | SHELTER IN PLACE — Drop, Cover, Hold |
-| Angin puting beliung | Terdeteksi di area | SHELTER IN PLACE — masuk gedung |
+| G1 | Mencegah peringatan ganda dan salah sasaran | Deduplikasi hash SHA-256 pada data BMKG serta pengiriman FCM hanya untuk perangkat dengan estimasi $\text{MMI} \ge 5.0$ atau berada di zona merah tsunami dalam radius jangkauan. |
+| G2 | Memberi instruksi keselamatan yang jelas saat darurat | Halaman alert menampilkan status tindakan, parameter gempa, dan daftar langkah yang dapat dibaca tanpa internet. |
+| G3 | Menjaga peta dan rute tetap tersedia saat luring | Sistem mengunduh ubin peta via FMTC dan menyimpan rute evakuasi ke `SharedPreferences` saat berada di zona risiko atau saat simulasi/alert aktif. |
+| G4 | Menyediakan sarana uji coba dan demonstrasi | Tersedia panel simulasi skenario EWS dan simulator peta interaktif di aplikasi client. |
 
-**F2.3 JIT Map Download**
-- Saat EWS terpicu, app otomatis mengunduh peta tiles area sekitar pengguna
-- Radius unduhan: 3–5 km dari posisi GPS pengguna
-- Zoom level: 14–17 (detail tingkat jalan kaki)
-- Estimasi ukuran: 8–15 MB per area
-- Estimasi waktu unduh: < 30 detik (4G), < 60 detik (3G)
-- Diunduh paralel dengan generate rute
+---
 
-**F2.4 Offline Route Generation**
-- Saat EWS terpicu, app generate rute ke titik kumpul via OpenRouteService API
-- Rute disimpan sebagai polyline koordinat ke SQLite
-- Saat offline, flutter_map menggambar rute dari data lokal
-- GPS tetap berfungsi (satelit, bukan internet)
+## 3. Ruang Lingkup Fitur
 
-**F2.5 Navigasi Evakuasi Offline**
-- Tampil posisi pengguna real-time di peta offline
-- Overlay rute evakuasi (polyline warna oranye #DE7356)
-- Info navigasi: nama titik kumpul, jarak tersisa, estimasi waktu
-- Off-route detection: warning jika melenceng > 50m dari rute
-- Auto recalculate saat keluar jalur
-- Bearing arrow menunjuk arah tujuan
+### 3.1 Cloud Backend (NestJS + PostgreSQL/PostGIS)
 
-**F2.6 Data Titik Kumpul Evakuasi**
-Sumber data (prioritas):
-1. InaRISK BNPB API — titik kumpul resmi (diunduh saat install)
-2. OpenStreetMap — sekolah negeri, masjid besar, kantor kelurahan
-3. Hardcode fallback — area demo (Yogyakarta)
+1. **Polling dan Deduplikasi BMKG:** Menarik data gempa dari API BMKG setiap 30 detik (`@Interval(30000)`), menghitung hash SHA-256 (`DateTime` + `Coordinates`), dan menyimpan riwayat ke tabel `earthquake_alerts`.
+2. **Klasifikasi Tektonik Slab2 dan Perhitungan Bahaya:** Mengambil kedalaman (`slab2_depth_raster`) dan ketidakpastian (`slab2_unc_raster`) dari PostGIS untuk mengklasifikasikan gempa menjadi `shallow_crustal`, `subduction_interface`, atau `subduction_intraslab`, lalu meneruskan daftar perangkat terdampak ke microservice OpenQuake. Jika microservice tidak terjangkau, sistem beralih ke perhitungan radius dinamis.
+3. **Manajemen Perangkat dan Lookup $V_{s30}$:** Mendaftarkan token FCM, lokasi rumah, dan lokasi aktif terakhir perangkat (`user_devices`), sekaligus mengambil nilai $V_{s30}$ dari raster `vs30_soil_raster` (nilai bawaan `270.0` m/s jika di luar cakupan).
+4. **Layanan Zona Merah Tsunami dan Posko Evakuasi:** Menyediakan pengecekan Point-in-Polygon zona bahaya tsunami (`tsunami_hazard_polygons`), endpoint GeoJSON dengan caching `ETag`, ubin peta SVG/MVT, serta data posko evakuasi (`shelters`) dengan data awal BPBD Bantul (TPS/TPA).
 
-#### User Stories
+### 3.2 Microservice Bahaya Seismik (FastAPI + OpenQuake)
 
-| ID | Story |
+1. **Kalkulasi GMPE dan MMI:** Menghitung Peak Ground Acceleration (PGA) menggunakan `BooreEtAl2014` (shallow crustal), `AbrahamsonEtAl2015SInter` (subduction interface), dan `AbrahamsonEtAl2015SSlab` (subduction intraslab), lalu mengonversinya ke skala MMI menggunakan persamaan Wald et al. (1999) yang dibatasi pada rentang `[1.0, 12.0]`.
+2. **Keamanan dan Keep-Alive:** Melindungi endpoint `POST /calculate-hazard` dengan header `X-API-Key` (apabila `OPENQUAKE_API_KEY` dikonfigurasi) dan menyediakan `GET /health` untuk pemantauan status.
+
+### 3.3 Aplikasi Mobile Android (Flutter + Riverpod)
+
+1. **Onboarding dan Profil Keselamatan:** Memandu pengguna memberi izin lokasi dan pengecualian optimasi baterai, lalu mencatat nama, jenis tempat tinggal, kebutuhan khusus, serta koordinat rumah.
+2. **Pemantauan Ancaman dan Triage AI:** Mengambil data gempa terbaru dari backend SUAR (dengan fallback langsung ke `autogempa.json` BMKG dan data luring bawaan), memeriksa status zona merah InaRISK BNPB, memfilter signifikansi berdasarkan magnitudo dan jarak, serta menyusun panduan tindakan melalui Google Gemini atau aturan lokal (`assets/json/protokol_mitigasi.json`).
+3. **Peta Risiko dan Rute Evakuasi Luring:** Menampilkan peta gempa dirasakan BMKG (`gempadirasakan.json`), mengunduh peta sekitar pengguna secara otomatis saat terdeteksi berada di zona merah selama 15 detik (*geofence dwell*) atau saat status `EVAKUASI`, serta mencari rute jalan kaki ke area elevasi `> 5` meter yang tidak memotong sungai dataran rendah (menggunakan OpenRouteService dan Overpass API).
+4. **Sumber Daya Darurat dan Simulator:** Menyediakan daftar nomor darurat, panduan P3K bencana, pengelola cache peta luring, serta layar pengujian EWS dan simulator episentrum interaktif.
+
+---
+
+## 4. Batasan dan Ruang Lingkup di Luar Rilis v1.0
+
+Fitur berikut tidak termasuk dalam implementasi v1.0 saat ini:
+
+- Komunikasi chat peer-to-peer berbasis mesh (Bluetooth / Wi-Fi Direct) antar perangkat; paket `nearby_connections` ada di `pubspec.yaml`, namun modul chat belum diimplementasikan.
+- Rilis produksi iOS, desktop, atau web (fokus utama pada Android).
+- Sistem autentikasi akun pengguna (registrasi menggunakan `deviceId` UUID v4 per perangkat).
+- Fitur edit profil lanjutan, panduan darurat lengkap, dan bantuan teknis pada layar Profil (saat ini masih berupa placeholder).
+
+---
+
+## 5. Arsitektur dan Teknologi
+
+| Komponen | Teknologi Utama |
 |---|---|
-| US-05 | Sebagai pengguna, saya ingin mendapat peringatan bencana otomatis, agar bisa bersiap sebelum situasi memburuk |
-| US-06 | Sebagai korban, saya ingin tahu harus melakukan apa saat bencana terjadi, agar tidak panik dan membuat keputusan salah |
-| US-07 | Sebagai korban yang perlu evakuasi, saya ingin melihat rute ke titik kumpul di HP saya meski internet mati, agar bisa selamat sampai tujuan |
-| US-08 | Sebagai korban dalam perjalanan evakuasi, saya ingin tahu kalau saya salah jalur, agar bisa segera kembali ke rute yang benar |
+| Mobile Client | Flutter (Dart `^3.10.4`), `flutter_riverpod` (`^3.3.1`), `go_router` (`^17.1.0`), `flutter_map` (`^8.2.2`), `flutter_map_tile_caching` (`^10.1.1`), `geolocator`, `workmanager`, `firebase_messaging`, `google_generative_ai` |
+| Cloud Backend | NestJS 11 (`@nestjs/common ^11.0.1`), TypeORM (`^1.0.0`), PostgreSQL + PostGIS, `@nestjs/schedule`, `@nestjs/swagger`, `firebase-admin` |
+| Seismic Microservice | Python 3.10+, FastAPI, Uvicorn, `openquake.engine`, NumPy, Pydantic, Gradio |
+| Layanan Eksternal | BMKG Open Data TEWS, InaRISK BNPB ArcGIS REST, OpenRouteService, OpenStreetMap, Overpass API, Google Gemini API |
 
 ---
 
-## 4. Non-Functional Requirements
+## 6. Risiko Teknis dan Mitigasi
 
-| Kategori | Requirement |
-|---|---|
-| **Offline-first** | Semua fitur inti berfungsi tanpa internet |
-| **Performance** | Discovery peer < 10 detik, map render < 2 detik dari cache |
-| **Background** | App tidak ter-kill setelah 30 menit background |
-| **Storage** | Ukuran install < 35 MB, cache tiles < 20 MB per area |
-| **Battery** | Konsumsi background service < 5% per jam |
-| **Compatibility** | Android 8.0 (API 26) ke atas |
-| **Permission** | Graceful degradation jika permission ditolak — tampilkan pesan jelas |
-| **Data** | Kredit "Data: BMKG" wajib tampil di UI (syarat resmi BMKG) |
-
----
-
-## 5. Out of Scope (MVP)
-
-Fitur-fitur berikut **tidak** dikerjakan untuk MVP:
-
-- iOS support
-- Voice note / pesan suara
-- Foto dalam chat
-- Peta seluruh Indonesia pre-downloaded
-- Posko darurat real-time (data tidak tersedia sebelum bencana)
-- Account / login system
-- Crowdsourced situational AI (fitur lanjutan pasca MVP)
-- Multi-language (English)
-
----
-
-## 6. Tech Stack
-
-### Dependencies
-
-```yaml
-dependencies:
-  flutter_riverpod: ^2.6.1      # state management
-  go_router: ^14.6.3            # routing
-  nearby_connections: ^4.3.0    # mesh P2P core
-  flutter_background_service: ^5.0.0  # foreground service
-  flutter_local_notifications: ^18.0.0
-  battery_optimization_android: ^1.0.0
-  flutter_map: ^8.2.2           # peta offline
-  flutter_map_tile_caching: ^10.1.1
-  geolocator: ^14.0.2           # GPS
-  latlong2: ^0.9.1
-  dio: ^5.9.2                   # HTTP client
-  sqflite: ^2.4.2               # local database
-  path: ^1.9.1
-  path_provider: ^2.1.5
-  google_generative_ai: ^0.4.7  # AI online (EWS notif)
-  connectivity_plus: ^6.1.0
-  permission_handler: ^11.3.0
-  device_info_plus: ^10.1.0
-  shared_preferences: ^2.3.0
-
-dev_dependencies:
-  flutter_lints: ^6.0.0
-  build_runner: ^2.12.2
-```
-
-### External APIs
-
-| API | Kegunaan | Autentikasi | Biaya |
-|---|---|---|---|
-| BMKG Open API | EWS data gempa & tsunami | Tidak perlu | Gratis |
-| OpenRouteService | Generate rute evakuasi | API Key | Gratis (tier free) |
-| OpenStreetMap | Source tiles peta | Tidak perlu | Gratis |
-| InaRISK BNPB | Titik kumpul resmi | Tidak perlu | Gratis |
-| Google Generative AI | Generate teks notifikasi EWS | API Key | Gratis (tier free) |
-
-### Arsitektur Folder
-
-```
-lib/
-├── core/
-│   ├── mesh/
-│   │   ├── mesh_service.dart
-│   │   ├── message_router.dart
-│   │   ├── device_discovery.dart
-│   │   └── peer_manager.dart
-│   ├── models/
-│   │   ├── mesh_message.dart
-│   │   ├── peer_device.dart
-│   │   ├── user_profile.dart
-│   │   └── evacuation_point.dart
-│   ├── services/
-│   │   ├── background_service.dart
-│   │   ├── bmkg_service.dart
-│   │   ├── map_cache_service.dart
-│   │   ├── evacuation_router.dart
-│   │   ├── local_db_service.dart
-│   │   └── ai_advisor_service.dart
-│   └── theme/
-│       ├── app_colors.dart
-│       └── app_theme.dart
-├── features/
-│   ├── onboarding/
-│   ├── home/
-│   ├── channel/
-│   ├── chat/
-│   └── map/
-└── shared/
-    └── widgets/
-```
-#### Feature
-```
-features/
-└── chat/
-    ├── chat_screen.dart       # screen utama
-    ├── chat_provider.dart     # riverpod provider
-    └── widgets/
-        ├── message_bubble.dart
-        └── chat_input_bar.dart
-```
----
-
-## 7. Screens
-
-| Screen | Deskripsi |
-|---|---|
-| Onboarding | Input nama, keterangan opsional, request permissions |
-| Home | Status mesh, tombol masuk ke Chat / Peta, EWS banner |
-| Public Channel | Chat group lokal, semua peer di mesh |
-| Direct Message List | Daftar peer, cari berdasarkan nama |
-| Direct Message Chat | Chat 1-on-1 dengan peer |
-| EWS Alert | Full screen alert, data bencana, rekomendasi AI, CTA rute |
-| Offline Map | Peta tiles, posisi user, overlay rute, info navigasi |
-| Profil | Edit nama dan keterangan |
-
----
-
-## 8. Pembagian Kerja
-
-### Dev A — Mesh Engine + Backend
-
-| Branch | Scope |
-|---|---|
-| `feature/app-setup` | pubspec, folder structure, theme, go_router |
-| `feature/local-database` | SQLite schema: messages, peers, routes, evacuation points |
-| `feature/mesh-service` | nearby_connections: advertise + discover |
-| `feature/message-router` | Hop logic, TTL, path tracking, routing |
-| `feature/background-service` | Foreground service, WorkManager, battery opt |
-| `feature/bmkg-service` | Polling BMKG API, parsing, EWS trigger |
-| `feature/map-cache-service` | FMTC tile download, OpenRouteService, simpan rute |
-
-### Dev B — UI & Features
-
-| Branch | Scope |
-|---|---|
-| `feature/permissions` | Request dan handle semua permissions |
-| `feature/onboarding` | Onboarding flow UI |
-| `feature/public-channel` | Public channel screen |
-| `feature/direct-message` | DM list + chat screen |
-| `feature/offline-map` | flutter_map render, polyline overlay, navigasi UI |
-| `feature/ews-warning-ui` | EWS banner, full screen alert, AI rekomendasi UI |
-
-### Interface Contract (Parallel Development)
-
-Dev B menggunakan mock service selama Dev A belum selesai:
-
-```dart
-abstract class IMeshService {
-  Stream<List<PeerDevice>> get nearbyPeers;
-  Stream<MeshMessage> get incomingMessages;
-  Future<void> startMesh(String username);
-  Future<void> sendMessage(String toId, String content);
-  void stopMesh();
-}
-
-abstract class IBmkgService {
-  Stream<BmkgAlert?> get ewsAlerts;
-  Future<void> startPolling();
-  void stopPolling();
-}
-```
-
----
-
-## 9. Timeline
-
-| Minggu | Dev A | Dev B |
+| Risiko | Dampak | Strategi Mitigasi pada Sistem |
 |---|---|---|
-| 1 | app-setup + local-database + mesh-service | app-setup + permissions + onboarding |
-| 2 | message-router + background-service | public-channel + direct-message |
-| 3 | bmkg-service + map-cache-service | offline-map + ews-warning-ui |
-| 4 | Integrasi + bug fix | Polish UI + integrasi |
-| 5+ | Testing 3-4 HP fisik + submit | Testing + submit |
-
-**Deadline submission:** 31 Maret 2026
-
----
-
-## 10. Risiko & Mitigasi
-
-| Risiko | Probabilitas | Mitigasi |
-|---|---|---|
-| nearby_connections tidak stabil di beberapa device | Sedang | Test awal di beberapa HP, fallback ke BLE saja |
-| BMKG API berubah / down | Rendah | Cache response terakhir, fallback ke data offline |
-| Flutter background service di-kill MIUI / One UI | Tinggi | Panduan whitelist per manufacturer di onboarding |
-| Tiles map tidak cukup detail | Rendah | Zoom level 14-17 sudah mencakup detail jalan kaki |
-| OpenRouteService API limit tercapai | Rendah | Free tier 2000 req/hari, cukup untuk demo |
-
----
-
-## 11. Kriteria Penilaian IDCamp
-
-| Kriteria | Bobot | Strategi SUAR |
-|---|---|---|
-| Kesesuaian tema | 30% | Disaster preparedness + AI + solusi digital darurat |
-| Manfaat untuk Indonesia | 25% | Langsung menyasar 270 juta penduduk di negara rawan bencana #2 dunia |
-| Desain & kemudahan penggunaan | 25% | UI panic-friendly, aksi kritis max 2 tap, font besar |
-| Inovasi & kebaruan | 20% | Kombinasi offline mesh + JIT map belum ada di market |
-| Bonus: real-time data | +nilai | BMKG API aktif saat online |
-| Bonus: publicly accessible | +nilai | Target upload ke Play Store |
-
----
-
-*SUAR — Tetap Menyala Saat Segalanya Padam*  
-*IDCamp Dicoding Challenge 2026 · Tim Dev A & Dev B*
+| Microservice OpenQuake tidak aktif atau mengalami *cold-start* | Perhitungan PGA/MMI gagal | Backend mengirim ping berkala ke `/health` setiap siklus polling 30 detik dan memiliki fallback ke perhitungan radius dinamis. |
+| Koneksi internet pengguna terputus saat bencana | Peta dan layanan AI daring tidak dapat diakses | Aplikasi memakai ubin peta dan rute hasil unduhan FMTC/`SharedPreferences` serta beralih ke protokol mitigasi lokal dari berkas JSON aset. |
+| Pembatasan proses latar belakang oleh OS Android | Polling berkala `Workmanager` tertunda | Aplikasi meminta pengecualian optimasi baterai saat onboarding dan mengandalkan push notification FCM untuk peringatan prioritas tinggi. |
+| Banyaknya panggilan eksternal saat mencari rute evakuasi | Pencarian rute melambat atau gagal akibat batas kuota | Sistem menyertakan garis rute fallback langsung ke dataran yang lebih tinggi jika OpenRouteService gagal merespons. |
